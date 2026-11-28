@@ -288,6 +288,11 @@ Plan completo en `PLAN_RENDIMIENTO_RENDER.md`. Resumen de lo aplicado:
 - **Diagnóstico**: cuando algo no matchea, el log escribe `[KICK-DIAG] addressingMode=... miembros=N conTelefono=N dominios={...}` (sin números) para saber si el grupo está en `pn` o `lid`.
 - **Tests**: `scripts/test-kick-lote.js` suma grupo `@lid` (expulsa con el id `@lid`), número local sin código de país, cola ambigua y lista de 74 sin recorte. Sigue en `npm test`.
 
+### `!kick`: resolver también grupos que solo exponen @lid (v11.7.7, 2026-11-28)
+- Si el grupo no trae `phoneNumber` en ningún participante (todo `@lid`), el número pegado se resuelve con el mapeo **PN→LID** que el bot ya tiene en Signal (`sock.signalRepository.lidMapping.getLIDForPN`).
+- Solo se intenta con los que quedaron sin match; si el mapeo no existe, ese número queda en *No estaban* (nunca se adivina).
+- Test: grupo con ids `@lid` y sin `phoneNumber`, mapeo para uno solo → expulsa ese y reporta el otro como ausente.
+
 
 
 ### Baileys rc14 + estado de restricción 463 (v11.5.5, 2026-11-26)

@@ -27,6 +27,9 @@ function sockFalso(participants, opciones = {}) {
     const fallidos = opciones.fallidos || new Set();
     const sock = {
         user: { id: BOT },
+        signalRepository: opciones.lidMapping
+            ? { lidMapping: { getLIDForPN: async (pn) => opciones.lidMapping[pn.split('@')[0]] || null } }
+            : undefined,
         groupMetadata: async () => {
             estado.metadatos++;
             return { participants };
@@ -145,6 +148,15 @@ async function probar(nombre, fn) {
         assert.deepStrictEqual(estado.llamadas[0].jids.sort(), [lidJid(1), lidJid(2)].sort(),
             'se expulsa usando el id real del grupo (@lid)');
         assert.ok(/Expulsados:\s*2/.test(textoTodo(estado)));
+    });
+
+    await probar('grupo solo @lid sin phoneNumber: resuelve por el mapeo PN→LID', async () => {
+        const soloLid = [1, 2, 3].map((n) => ({ id: lidJid(n), notify: `Usuario ${n}` }));
+        const { sock, estado } = sockFalso(soloLid, { lidMapping: { [numero(2)]: lidJid(2) } });
+        await execute(sock, GRUPO, msgCon('!kick'), [numero(1), numero(2)], extras());
+        assert.deepStrictEqual(estado.llamadas[0].jids, [lidJid(2)], 'solo el que el mapeo pudo resolver');
+        assert.ok(/Expulsados:\s*1/.test(textoTodo(estado)));
+        assert.ok(/No estaban:\s*1/.test(textoTodo(estado)), 'el que no está en el mapeo no se adivina');
     });
 
     await probar('número local sin código de país matchea por la cola', async () => {

@@ -116,6 +116,28 @@ module.exports = {
                 else noEstaban.push(token);
             }
 
+            // Último recurso: grupos que solo exponen @lid (sin phoneNumber). Se
+            // pregunta el mapeo PN→LID de Signal, que el bot ya tiene guardado.
+            if (noEstaban.length > 0 && miembros.every(m => !m.p.phoneNumber)) {
+                const lidMapping = sock.signalRepository?.lidMapping;
+                if (lidMapping && typeof lidMapping.getLIDForPN === 'function') {
+                    const resueltos = [];
+                    for (const token of [...noEstaban]) {
+                        const digitos = String(token).replace(/\D/g, '');
+                        if (digitos.length < 8 || digitos.length > 15) continue;
+                        try {
+                            const lid = await lidMapping.getLIDForPN(`${digitos}@s.whatsapp.net`);
+                            const miembro = lid ? porId.get(sinDispositivo(lid)) : null;
+                            if (miembro) resueltos.push({ token, miembro });
+                        } catch (e) { /* sin mapeo: queda en No estaban */ }
+                    }
+                    for (const { token, miembro } of resueltos) {
+                        agregar(miembro);
+                        noEstaban.splice(noEstaban.indexOf(token), 1);
+                    }
+                }
+            }
+
             // El bot no se expulsa a sí mismo, aunque lo peguen por error
             const propio = sinDispositivo(sock.user?.id || '');
             const aExpulsar = objetivos.filter((jid) => {
