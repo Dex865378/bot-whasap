@@ -257,12 +257,18 @@ async function convertirAWebpBuffer(buffer, isVideo = false, opts = {}) {
         }
         let ultimo = null;
         const segundosVideo = Number(opts.segundos) || 0;
+        // Si hay tope de duración, el WebP dura menos que el video: el peso
+        // aprendido tiene que dividirse por la duración real, no por la del video.
+        const topeSegundos = Number(opts.maxSegundos ?? STICKER_MAX_SEGUNDOS) > 0
+            ? Math.floor(Number(opts.maxSegundos ?? STICKER_MAX_SEGUNDOS))
+            : 0;
+        const segundosAprendidos = topeSegundos > 0 ? Math.min(segundosVideo, topeSegundos) : segundosVideo;
         for (let i = inicio; i < basePerfiles.length; i++) {
             const perfil = (i === 0 && Number(opts.fps) > 0) ? { ...basePerfiles[i], fps: Number(opts.fps) } : basePerfiles[i];
             const webp = await intentar(true, false, null, perfil);
             const conExif = await agregarExifSticker(webp);
             ultimo = conExif;
-            if (alta && conExif) aprenderKbps(perfil, conExif.length, segundosVideo);
+            if (alta && conExif) aprenderKbps(perfil, conExif.length, segundosAprendidos);
             if (!conExif || conExif.length <= maxBytes || i === basePerfiles.length - 1) {
                 return conExif;
             }
