@@ -37,12 +37,22 @@ module.exports = {
             }
             const participantes = meta?.participants || [];
 
-            // Objetivos en orden: menciones → números → nombres (deduplicados por JID)
-            const objetivos = [];
-            const agregar = (jid) => {
-                if (jid && !objetivos.includes(jid)) objetivos.push(jid);
-            };
-            mencionados.forEach(agregar);
+            // En Baileys rc14 un participante puede venir con id normal, con id
+            // @lid (grupos migrados) o con el teléfono real en phoneNumber. Se
+            // indexan los tres y se expulsa SIEMPRE con el id real del grupo.
+            const sinDispositivo = (jid) => String(jid || '').split(':')[0];
+            const soloDigitos = (valor) => String(valor || '')
+                .split('@')[0]
+                .split(':')[0]
+                .replace(/\D/g, '');
+
+            const miembros = participantes.map((p) => {
+                const ids = [p.id, p.lid, p.phoneNumber].filter(Boolean).map(sinDispositivo);
+                const numeros = [...new Set(ids.map(soloDigitos).filter(n => n.length >= 8))];
+                return { jid: sinDispositivo(p.id || p.lid || p.phoneNumber), ids, numeros, p };
+            }).filter(m => m.jid);
+            const porId = new Map();
+            for (const m of miembros) for (const id of m.ids) porId.set(id, m);
 
             // Normaliza texto para comparar nombres sin mayúsculas ni acentos
             const normalizar = (texto) => String(texto || '')
@@ -51,36 +61,68 @@ module.exports = {
                 .trim()
                 .toLowerCase();
 
+            const objetivos = [];
+            const noEstaban = [];
+            const ambiguos = [];
+            const agregar = (miembro) => {
+                if (miembro && !objetivos.includes(miembro.jid)) objetivos.push(miembro.jid);
+            };
+
+            // Número: exacto; si no, por la cola (lista sin código de país o sin
+            // el 9), pero SOLO si coincide un único miembro. Nunca se adivina.
+            const buscarPorNumero = (digitos) => {
+                const exacto = miembros.find(m => m.numeros.includes(digitos));
+                if (exacto) return { miembro: exacto };
+                if (digitos.length < 8) return {};
+                const cola = miembros.filter(m => m.numeros.some(n => n.endsWith(digitos)));
+                if (cola.length === 1) return { miembro: cola[0] };
+                return { ambiguo: cola.length > 1 };
+            };
+
+            // Menciones reales: se resuelven contra los ids del grupo
+            for (const mencion of mencionados) {
+                const id = sinDispositivo(mencion);
+                const miembro = porId.get(id) || buscarPorNumero(soloDigitos(id)).miembro;
+                if (miembro) agregar(miembro);
+                else noEstaban.push(id);
+            }
+
             for (const token of tokens) {
-                // Número suelto: "54911234567", "+54 9 11 2345-6789", "...@s.whatsapp.net", "@54911234567"
-                const soloDigitos = token.replace(/\D/g, '');
-                if (soloDigitos.length >= 8 && soloDigitos.length <= 15) {
-                    agregar(`${soloDigitos}@s.whatsapp.net`);
+                const esJidTelefono = /^@?\d+@(s\.whatsapp\.net|lid)$/i.test(token);
+                const esNumeroSuelto = esJidTelefono || /^[\d\s+\-().]+$/.test(token);
+                if (esNumeroSuelto) {
+                    const digitos = token.replace(/\D/g, '');
+                    if (digitos.length < 8 || digitos.length > 15) {
+                        noEstaban.push(token);
+                        continue;
+                    }
+                    const r = buscarPorNumero(digitos);
+                    if (r.miembro) agregar(r.miembro);
+                    else if (r.ambiguo) ambiguos.push(token);
+                    else noEstaban.push(token);
                     continue;
                 }
 
-                // Nombre: solo si coincide EXACTAMENTE un participante (si es ambiguo, no se expulsa)
-                const buscado = normalizar(token);
+                // Nombre/usuario: exacto y único (si es ambiguo, no se expulsa)
+                const buscado = normalizar(token.replace(/^@/, ''));
                 if (!buscado) continue;
-                const coincidencias = participantes.filter(p =>
-                    normalizar(p.notify) === buscado || normalizar(p.name) === buscado
+                const coincidencias = miembros.filter(m =>
+                    normalizar(m.p.notify) === buscado ||
+                    normalizar(m.p.name) === buscado ||
+                    normalizar(m.p.username) === buscado
                 );
-                if (coincidencias.length === 1) agregar(coincidencias[0].id);
+                if (coincidencias.length === 1) agregar(coincidencias[0]);
+                else if (coincidencias.length > 1) ambiguos.push(token);
+                else noEstaban.push(token);
             }
 
-            // Tope: máximo 50 objetivos por comando
-            const pedidos = objetivos.length;
-            const excedidos = Math.max(0, pedidos - 50);
-            const lista = objetivos.slice(0, 50);
-
-            // 3) Los que ya no están en el grupo se cuentan y NO se patean
-            const idsGrupo = new Set(participantes.map(p => p.id));
-            const noEstaban = [];
-            const aExpulsar = [];
-            for (const jid of lista) {
-                if (idsGrupo.has(jid)) aExpulsar.push(jid);
-                else noEstaban.push(jid);
-            }
+            // El bot no se expulsa a sí mismo, aunque lo peguen por error
+            const propio = sinDispositivo(sock.user?.id || '');
+            const aExpulsar = objetivos.filter((jid) => {
+                if (jid === propio) { noEstaban.push(jid); return false; }
+                return true;
+            });
+            const pedidos = aExpulsar.length + noEstaban.length + ambiguos.length;
 
             const expulsados = [];
             const fallaron = [];
@@ -122,11 +164,22 @@ module.exports = {
 
             // 8) UN solo mensaje final con el resumen
             let texto = `🧹 *Limpieza del grupo*\n━━━━━━━━━━━━━━\nExpulsados: ${expulsados.length}\nNo estaban: ${noEstaban.length}\nFallaron: ${fallaron.length}`;
-            if (excedidos > 0) texto += `\n⚠️ Pediste ${pedidos} y el máximo es 50: solo procesé los primeros 50.`;
+            if (ambiguos.length > 0) texto += `\n⚠️ Ambiguos: ${ambiguos.length} (no los toqué, coincidía más de uno)`;
             if (fallaron.length > 0) texto += `\n❌ No pude expulsar a: ${fallaron.map(j => `@${j.split('@')[0]}`).join(', ')}`;
 
+            // Diagnóstico: si algo no matchea, en el log queda de qué tipo son
+            // los ids del grupo (pn/lid) y cuántos traen teléfono. Sin números.
+            if (noEstaban.length > 0 || ambiguos.length > 0) {
+                const dominios = {};
+                for (const m of miembros) {
+                    const d = m.jid.split('@')[1] || '?';
+                    dominios[d] = (dominios[d] || 0) + 1;
+                }
+                console.log(`[KICK-DIAG] addressingMode=${meta?.addressingMode || 'pn'} miembros=${miembros.length} conTelefono=${miembros.filter(m => m.p.phoneNumber).length} dominios=${JSON.stringify(dominios)}`);
+            }
+
             // 10) Log para diagnóstico
-            console.log(`[KICK] grupo=${chatId} pedidos=${pedidos} expulsados=${expulsados.length} noEstaban=${noEstaban.length} fallaron=${fallaron.length}`);
+            console.log(`[KICK] grupo=${chatId} pedidos=${pedidos} expulsados=${expulsados.length} noEstaban=${noEstaban.length} ambiguos=${ambiguos.length} fallaron=${fallaron.length}`);
 
             return sock.sendMessage(chatId, { text: texto, mentions: fallaron });
         }

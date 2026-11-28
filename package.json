@@ -1,6 +1,6 @@
 {
   "name": "neko-manga-bot",
-  "version": "11.7.5",
+  "version": "11.7.6",
   "description": "Bot de WhatsApp para Mangas - Neko Engine v11.1 (Baileys + Turso)",
   "main": "index.js",
   "scripts": {

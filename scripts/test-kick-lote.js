@@ -9,9 +9,16 @@ const BOT = '5491100000000@s.whatsapp.net';
 const numero = (n) => `54911${String(n).padStart(8, '0')}`;
 const jid = (n) => `${numero(n)}@s.whatsapp.net`;
 
-function participantes(total, extra = []) {
+const lidJid = (n) => `${1000000000000 + n}@lid`;
+
+function participantes(total, extra = [], opciones = {}) {
     const lista = [];
-    for (let i = 1; i <= total; i++) lista.push({ id: jid(i), notify: `Usuario ${i}`, admin: null });
+    for (let i = 1; i <= total; i++) {
+        // WhatsApp migró parte de los grupos a LID: el id del participante es
+        // @lid y el teléfono real viene aparte en phoneNumber.
+        if (opciones.lid) lista.push({ id: lidJid(i), phoneNumber: jid(i), notify: `Usuario ${i}`, admin: null });
+        else lista.push({ id: jid(i), notify: `Usuario ${i}`, admin: null });
+    }
     return lista.concat(extra);
 }
 
@@ -121,13 +128,41 @@ async function probar(nombre, fn) {
         assert.ok(/Fallaron:\s*1/.test(textoTodo(estado)), 'el 403 se reporta como fallo');
     });
 
-    await probar('tope de 50 por comando', async () => {
-        const { sock, estado } = sockFalso(participantes(60));
-        const args = Array.from({ length: 60 }, (_, i) => numero(i + 1));
+    await probar('sin tope: procesa la lista entera (74)', async () => {
+        const { sock, estado } = sockFalso(participantes(80));
+        const args = Array.from({ length: 74 }, (_, i) => numero(i + 1));
         await execute(sock, GRUPO, msgCon('!kick'), args, extras());
         const jids = estado.llamadas.flatMap((l) => l.jids);
-        assert.strictEqual(jids.length, 50, 'solo procesa 50');
-        assert.ok(/Expulsados:\s*50/.test(textoTodo(estado)));
+        assert.strictEqual(jids.length, 74, 'no recorta a 50');
+        assert.ok(/Expulsados:\s*74/.test(textoTodo(estado)));
+        assert.ok(!/máximo es 50/.test(textoTodo(estado)), 'ya no avisa de tope');
+    });
+
+    await probar('grupo migrado a @lid: el número matchea por phoneNumber', async () => {
+        const { sock, estado } = sockFalso(participantes(4, [], { lid: true }));
+        await execute(sock, GRUPO, msgCon('!kick'), [numero(1), numero(2)], extras());
+        assert.strictEqual(estado.llamadas.length, 1, 'una sola llamada');
+        assert.deepStrictEqual(estado.llamadas[0].jids.sort(), [lidJid(1), lidJid(2)].sort(),
+            'se expulsa usando el id real del grupo (@lid)');
+        assert.ok(/Expulsados:\s*2/.test(textoTodo(estado)));
+    });
+
+    await probar('número local sin código de país matchea por la cola', async () => {
+        const { sock, estado } = sockFalso(participantes(4));
+        const local = numero(2).slice(3); // 1100000002
+        await execute(sock, GRUPO, msgCon('!kick'), [local], extras());
+        assert.deepStrictEqual(estado.llamadas[0].jids, [jid(2)], 'encuentra al 2 por los últimos 10 dígitos');
+    });
+
+    await probar('cola ambigua no expulsa a nadie', async () => {
+        const extra = [
+            { id: '5491100000001@s.whatsapp.net', notify: 'Uno A' },
+            { id: '5492200000001@s.whatsapp.net', notify: 'Uno B' }
+        ];
+        const { sock, estado } = sockFalso(participantes(0, extra));
+        await execute(sock, GRUPO, msgCon('!kick'), ['00000001'], extras());
+        assert.strictEqual(estado.llamadas.length, 0, 'no adivina entre dos parecidos');
+        assert.ok(/Ambiguos:\s*1/.test(textoTodo(estado)), 'lo informa como ambiguo');
     });
 
     await probar('nombre exacto sí, nombre repetido no', async () => {

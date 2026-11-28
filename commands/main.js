@@ -104,7 +104,7 @@ const MENU_SECCIONES = [
             { cmd: '!autoadmin', desc: 'El bot intenta hacerse admin solo.' },
             { cmd: '!remoto <id-grupo> bot/adm on/off', desc: 'Control del dueño por privado (antitrampa).' },
             { cmd: '!tag', desc: 'Mencionar a todos los miembros.' },
-            { cmd: '!kick <números o @usuario>', desc: 'Expulsar varios del grupo (hasta 50, en lotes).' },
+            { cmd: '!kick <números o @usuario>', desc: 'Expulsar varios del grupo (números, menciones o nombres).' },
             { cmd: '!bienvenida <on/off/ver/test>', desc: 'Configurar el mensaje de bienvenida.' },
             { cmd: '!setbienvenida <mensaje>', desc: 'Guardar mensaje personalizado ({usuario}).' },
             { cmd: '!despedida <on/off/ver/test>', desc: 'Mensaje cuando alguien sale del grupo.' },

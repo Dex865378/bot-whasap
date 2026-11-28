@@ -280,6 +280,14 @@ Plan completo en `PLAN_RENDIMIENTO_RENDER.md`. Resumen de lo aplicado:
 - **Medido en tests**: 3 números → 1 sola llamada; 12 con 1 fallo → 11 expulsados y sigue; 60 → procesa 50; lista pegada con saltos de línea → 3 jids.
 - **Test de regresión**: `npm run test-kick` (`scripts/test-kick-lote.js`) cubre números, menciones, nombres, ausentes, status 403, lote que falla entero, tope 50 y lista pegada. Está incluido en `npm test`.
 
+### `!kick` marcaba 0 expulsados con listas armadas (v11.7.6, 2026-11-28)
+- **Síntoma**: lista larga de números → `Expulsados: 0 / No estaban: 50 / Fallaron: 0`; en el log `[KICK] grupo=120363176667628690@g.us pedidos=74 expulsados=0 noEstaban=50 fallaron=0`.
+- **Causa raíz**: el match se hacía solo contra `participant.id` armando `numero@s.whatsapp.net`. En Baileys rc14 `id` puede ser `@lid` (grupos migrados) y el teléfono real viene en `phoneNumber`; además un número sin código de país o sin el `9` argentino no es igual al JID del grupo. Con eso, nadie matcheaba y todo caía en *No estaban*.
+- **Fix**: índice por participante con `id`, `lid` y `phoneNumber`; match exacto por número y, si no, por la **cola** del número (últimos ≥8 dígitos) **solo si coincide un único miembro** (nunca adivina); nombres y `username` exactos y únicos; los parecidos se reportan como `Ambiguos` y no se tocan; la expulsión usa siempre el id real del grupo (`@lid` incluido).
+- **Sin tope**: se quitó el límite de 50. Se sigue expulsando en lotes de 10 con 1,5 s entre lotes (74 personas ≈ 11 s) y un solo mensaje de resumen.
+- **Diagnóstico**: cuando algo no matchea, el log escribe `[KICK-DIAG] addressingMode=... miembros=N conTelefono=N dominios={...}` (sin números) para saber si el grupo está en `pn` o `lid`.
+- **Tests**: `scripts/test-kick-lote.js` suma grupo `@lid` (expulsa con el id `@lid`), número local sin código de país, cola ambigua y lista de 74 sin recorte. Sigue en `npm test`.
+
 
 
 ### Baileys rc14 + estado de restricción 463 (v11.5.5, 2026-11-26)
