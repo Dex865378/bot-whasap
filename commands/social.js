@@ -37,29 +37,14 @@ module.exports = {
             }
             const participantes = meta?.participants || [];
 
-            // En Baileys rc14 un participante puede venir con id normal, con id
-            // @lid (grupos migrados) o con el teléfono real en phoneNumber. Se
-            // indexan los tres y se expulsa SIEMPRE con el id real del grupo.
-            const sinDispositivo = (jid) => String(jid || '').split(':')[0];
-            const soloDigitos = (valor) => String(valor || '')
-                .split('@')[0]
-                .split(':')[0]
-                .replace(/\D/g, '');
-
-            const miembros = participantes.map((p) => {
-                const ids = [p.id, p.lid, p.phoneNumber].filter(Boolean).map(sinDispositivo);
-                const numeros = [...new Set(ids.map(soloDigitos).filter(n => n.length >= 8))];
-                return { jid: sinDispositivo(p.id || p.lid || p.phoneNumber), ids, numeros, p };
-            }).filter(m => m.jid);
+            // Resolución de objetivos (utils/kickResolver.js): el grupo puede
+            // estar en modo pn o lid, el teléfono real viene en phoneNumber y el
+            // número puede venir con/sin código de país, con 0 adelante o con el
+            // 9 argentino. Se expulsa SIEMPRE con el id real del grupo.
+            const { indiceDe, resolverNumero, resolverNombre, sinDispositivo } = require('../utils/kickResolver');
+            const miembros = indiceDe(participantes);
             const porId = new Map();
             for (const m of miembros) for (const id of m.ids) porId.set(id, m);
-
-            // Normaliza texto para comparar nombres sin mayúsculas ni acentos
-            const normalizar = (texto) => String(texto || '')
-                .normalize('NFD')
-                .replace(/[\u0300-\u036f]/g, '')
-                .trim()
-                .toLowerCase();
 
             const objetivos = [];
             const noEstaban = [];
@@ -68,52 +53,34 @@ module.exports = {
                 if (miembro && !objetivos.includes(miembro.jid)) objetivos.push(miembro.jid);
             };
 
-            // Número: exacto; si no, por la cola (lista sin código de país o sin
-            // el 9), pero SOLO si coincide un único miembro. Nunca se adivina.
-            const buscarPorNumero = (digitos) => {
-                const exacto = miembros.find(m => m.numeros.includes(digitos));
-                if (exacto) return { miembro: exacto };
-                if (digitos.length < 8) return {};
-                const cola = miembros.filter(m => m.numeros.some(n => n.endsWith(digitos)));
-                if (cola.length === 1) return { miembro: cola[0] };
-                return { ambiguo: cola.length > 1 };
-            };
-
             // Menciones reales: se resuelven contra los ids del grupo
             for (const mencion of mencionados) {
                 const id = sinDispositivo(mencion);
-                const miembro = porId.get(id) || buscarPorNumero(soloDigitos(id)).miembro;
+                const miembro = porId.get(id) || resolverNumero(miembros, id.replace(/\D/g, '')).miembro;
                 if (miembro) agregar(miembro);
                 else noEstaban.push(id);
             }
 
             for (const token of tokens) {
-                const esJidTelefono = /^@?\d+@(s\.whatsapp\.net|lid)$/i.test(token);
-                const esNumeroSuelto = esJidTelefono || /^[\d\s+\-().]+$/.test(token);
-                if (esNumeroSuelto) {
-                    const digitos = token.replace(/\D/g, '');
-                    if (digitos.length < 8 || digitos.length > 15) {
-                        noEstaban.push(token);
-                        continue;
-                    }
-                    const r = buscarPorNumero(digitos);
+                const digitos = token.replace(/\D/g, '');
+                const tieneLetras = /\p{L}/u.test(token);
+                // Número aunque venga con adornos ("~+58...", "1) 424...", "5842...*").
+                const pareceNumero = digitos.length >= 8 && digitos.length <= 15
+                    && (!tieneLetras || digitos.length >= 10);
+                if (pareceNumero) {
+                    const r = resolverNumero(miembros, digitos);
+                    if (r.miembro) { agregar(r.miembro); continue; }
+                    if (r.ambiguo) { ambiguos.push(token); continue; }
+                    // Si además tiene letras puede ser un nombre: se prueba abajo.
+                }
+                if (tieneLetras) {
+                    const r = resolverNombre(miembros, token.replace(/^@/, ''));
                     if (r.miembro) agregar(r.miembro);
                     else if (r.ambiguo) ambiguos.push(token);
                     else noEstaban.push(token);
-                    continue;
+                } else {
+                    noEstaban.push(token);
                 }
-
-                // Nombre/usuario: exacto y único (si es ambiguo, no se expulsa)
-                const buscado = normalizar(token.replace(/^@/, ''));
-                if (!buscado) continue;
-                const coincidencias = miembros.filter(m =>
-                    normalizar(m.p.notify) === buscado ||
-                    normalizar(m.p.name) === buscado ||
-                    normalizar(m.p.username) === buscado
-                );
-                if (coincidencias.length === 1) agregar(coincidencias[0]);
-                else if (coincidencias.length > 1) ambiguos.push(token);
-                else noEstaban.push(token);
             }
 
             // Último recurso: grupos que solo exponen @lid (sin phoneNumber). Se
@@ -197,7 +164,13 @@ module.exports = {
                     const d = m.jid.split('@')[1] || '?';
                     dominios[d] = (dominios[d] || 0) + 1;
                 }
-                console.log(`[KICK-DIAG] addressingMode=${meta?.addressingMode || 'pn'} miembros=${miembros.length} conTelefono=${miembros.filter(m => m.p.phoneNumber).length} dominios=${JSON.stringify(dominios)}`);
+                // Muestra enmascarada de lo que no matcheó: alcanza para ver el
+                // formato (largo, letras, prefijo) sin llenar el log de números.
+                const muestraTokens = noEstaban.slice(0, 4).map((t) => {
+                    const s = String(t);
+                    return `${s.slice(0, 3)}***${s.slice(-2)}(${s.length}${/\p{L}/u.test(s) ? ',letras' : ''})`;
+                });
+                console.log(`[KICK-DIAG] addressingMode=${meta?.addressingMode || 'pn'} miembros=${miembros.length} conTelefono=${miembros.filter(m => m.p.phoneNumber).length} conNombre=${miembros.filter(m => m.p.notify || m.p.name || m.p.username).length} dominios=${JSON.stringify(dominios)} sinMatch=${JSON.stringify(muestraTokens)}`);
             }
 
             // 10) Log para diagnóstico

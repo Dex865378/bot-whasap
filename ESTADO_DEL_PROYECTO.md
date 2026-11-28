@@ -293,6 +293,14 @@ Plan completo en `PLAN_RENDIMIENTO_RENDER.md`. Resumen de lo aplicado:
 - Solo se intenta con los que quedaron sin match; si el mapeo no existe, ese número queda en *No estaban* (nunca se adivina).
 - Test: grupo con ids `@lid` y sin `phoneNumber`, mapeo para uno solo → expulsa ese y reporta el otro como ausente.
 
+### `!kick`: formatos de número verificados con los datos reales del grupo (v11.7.8, 2026-11-28)
+- **Verificación previa**: se consultó el grupo real (436 miembros, `addressingMode=lid`, 398 con `phoneNumber`, teléfonos de Venezuela, México y Perú). Un auto-test con 6 teléfonos reales resolvió **todas** las variantes: completo, últimos 10 dígitos, con `0` adelante y sin código de país. El grupo y los ids estaban bien: el problema era cómo se interpretaban los tokens pegados.
+- **El fallo masivo encaja con**: tokens con adornos (`~+58…`, `1) 424…`, `5842…*`, `Juan:5842…`) que antes no se reconocían como número y terminaban todos en *No estaban*; y números con `0` adelante o con código de país distinto al guardado, que la cola en un solo sentido no cubría.
+- **Fix**: la resolución de objetivos sale a `utils/kickResolver.js` (módulo puro, sin Baileys). Genera variantes del número (tal cual, sin ceros a la izquierda y, para Argentina, con/sin el `9` después del `54`), compara por **cola en ambos sentidos** (≥8 dígitos) e incluye `phoneNumber` en el índice. Si el token trae letras pero también ≥10 dígitos, primero se prueba como número y recién después como nombre.
+- **Nunca adivina**: si una variante matchea más de un miembro, el token va a *Ambiguos* y no se toca a nadie.
+- **Diagnóstico**: `[KICK-DIAG]` suma `conNombre=` y `sinMatch=[…]`, una muestra **enmascarada** (3 primeros y 2 últimos caracteres, largo y si tiene letras) de los primeros 4 tokens sin match, para ver el formato sin ensuciar el log.
+- **Tests**: `npm run test-kick` suma número local con `0` adelante, los tres formatos del mismo número (sin duplicar) y tokens con adornos/texto pegado. Sigue en `npm test`.
+
 
 
 ### Baileys rc14 + estado de restricción 463 (v11.5.5, 2026-11-26)

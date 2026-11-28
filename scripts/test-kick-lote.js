@@ -166,6 +166,21 @@ async function probar(nombre, fn) {
         assert.deepStrictEqual(estado.llamadas[0].jids, [jid(2)], 'encuentra al 2 por los últimos 10 dígitos');
     });
 
+    await probar('formato local con 0 adelante y sin código de país', async () => {
+        const extra = [{ id: '111111111111111@lid', phoneNumber: '584241234567@s.whatsapp.net', notify: 'Venezolano' }];
+        const { sock, estado } = sockFalso(participantes(0, extra));
+        await execute(sock, GRUPO, msgCon('!kick'), ['04241234567', '4241234567', '+58 424-1234567'], extras());
+        assert.deepStrictEqual(estado.llamadas[0].jids, ['111111111111111@lid'], 'las tres formas son la misma persona');
+        assert.ok(/Expulsados:\s*1/.test(textoTodo(estado)), 'no duplica');
+    });
+
+    await probar('número con adornos o texto pegado alrededor', async () => {
+        const extra = [{ id: '111111111111111@lid', phoneNumber: '584241234567@s.whatsapp.net', notify: 'Venezolano' }];
+        const { sock, estado } = sockFalso(participantes(0, extra));
+        await execute(sock, GRUPO, msgCon('!kick'), ['~+58 424-1234567', 'Juan:584241234567'], extras());
+        assert.deepStrictEqual(estado.llamadas[0].jids, ['111111111111111@lid'], 'saca el número aunque tenga texto');
+    });
+
     await probar('cola ambigua no expulsa a nadie', async () => {
         const extra = [
             { id: '5491100000001@s.whatsapp.net', notify: 'Uno A' },
