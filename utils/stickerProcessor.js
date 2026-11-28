@@ -69,12 +69,40 @@ function perfilesAlta() {
     return lista;
 }
 
+// El peso real de un WebP depende del contenido: un video de cámara pesa hasta
+// 3x más que uno de pantalla con el mismo perfil. Con la tabla fija el bot
+// arrancaba un perfil de más y reencodeaba el 80% de los stickers (2-4s tirados
+// por sticker). Se aprende el desvío real de cada perfil con cada encode y el
+// arranque cae directo en el perfil que de verdad entra.
+const FACTORES_KBPS = new Map();
+function clavePerfil(perfil) {
+    return `${perfil.scale}px/${perfil.fps}fps/q${perfil.quality}`;
+}
+
+function kbpsDe(perfil) {
+    const factor = FACTORES_KBPS.get(clavePerfil(perfil));
+    const valor = Number.isFinite(factor) && factor > 0 ? factor : 1;
+    return Math.max(1, Math.round(perfil.kbps * valor));
+}
+
+function aprenderKbps(perfil, bytes, segundos) {
+    const seg = Number(segundos);
+    const peso = Number(bytes);
+    if (!(seg > 0) || !(peso > 0) || !(perfil && perfil.kbps > 0)) return;
+    const ratio = Math.min(8, Math.max(0.25, (peso / 1024 / seg) / perfil.kbps));
+    const clave = clavePerfil(perfil);
+    const previo = FACTORES_KBPS.get(clave);
+    // La primera muestra vale tal cual; después media móvil para que un video
+    // raro no descalibre el perfil.
+    FACTORES_KBPS.set(clave, previo === undefined ? ratio : previo * 0.5 + ratio * 0.5);
+}
+
 function perfilInicialAlta(segundos, maxBytes = MAX_STICKER_WEBP_BYTES) {
     if (!(segundos > 0)) return 0;
     const perfiles = perfilesAlta();
-    const presupuestoKb = (Number(maxBytes) / 1024) * 0.95;
+    const presupuestoKb = Number(maxBytes) / 1024;
     for (let i = 0; i < perfiles.length; i++) {
-        if (segundos * perfiles[i].kbps <= presupuestoKb) return i;
+        if (segundos * kbpsDe(perfiles[i]) <= presupuestoKb) return i;
     }
     return perfiles.length - 1;
 }
@@ -167,6 +195,7 @@ async function convertirAWebpBuffer(buffer, isVideo = false, opts = {}) {
     const vfBase = (scale, interp) =>
         `scale=${scale}:${scale}:force_original_aspect_ratio=decrease:flags=${interp},format=rgba,pad=${scale}:${scale}:(ow-iw)/2:(oh-ih)/2:color=white@0,format=yuva420p`;
     const alta = calidadAlta(opts);
+    const ejecutar = typeof opts.ejecutar === 'function' ? opts.ejecutar : execFileAsync;
 
     const intentar = async (comoVideo, soloUnFrame = false, bufOverride = null, perfil = null) => {
         const src = bufOverride || buffer;
@@ -188,7 +217,7 @@ async function convertirAWebpBuffer(buffer, isVideo = false, opts = {}) {
             const args = esAnimado
                 ? ['-threads', videoThreads, '-i', tmpIn, '-vf', `${vfBase(p.scale, interp)},fps=${p.fps}`, '-vcodec', 'libwebp', '-loop', '0', '-preset', 'default', '-an', ...vsyncArgs, ...(maxSeg ? ['-t', maxSeg] : []), '-quality', String(p.quality), '-compression_level', String(p.comp), '-y', tmpOut]
                 : ['-threads', imgThreads, '-i', tmpIn, '-vf', vfBase(512, 'lanczos'), ...(soloUnFrame ? ['-vframes', '1'] : []), '-quality', alta ? '90' : '75', '-compression_level', alta ? '5' : '4', '-y', tmpOut];
-            await execFileAsync(ffmpegPath, args, { timeout: esAnimado ? 90000 : 25000, windowsHide: true });
+            await ejecutar(ffmpegPath, args, { timeout: esAnimado ? 90000 : 25000, windowsHide: true });
             return await fs.promises.readFile(tmpOut);
         } finally {
             await fs.promises.unlink(tmpIn).catch(() => { });
@@ -227,11 +256,13 @@ async function convertirAWebpBuffer(buffer, isVideo = false, opts = {}) {
             console.log(`[Sticker] Video de ${Math.round(Number(opts.segundos))}s: arranco directo en ${basePerfiles[inicio].scale}px/${basePerfiles[inicio].fps}fps.`);
         }
         let ultimo = null;
+        const segundosVideo = Number(opts.segundos) || 0;
         for (let i = inicio; i < basePerfiles.length; i++) {
             const perfil = (i === 0 && Number(opts.fps) > 0) ? { ...basePerfiles[i], fps: Number(opts.fps) } : basePerfiles[i];
             const webp = await intentar(true, false, null, perfil);
             const conExif = await agregarExifSticker(webp);
             ultimo = conExif;
+            if (alta && conExif) aprenderKbps(perfil, conExif.length, segundosVideo);
             if (!conExif || conExif.length <= maxBytes || i === basePerfiles.length - 1) {
                 return conExif;
             }

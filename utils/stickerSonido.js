@@ -497,7 +497,10 @@ async function enviarStickerConSonido(sock, jid, sticker, audio, quoted, ffmpegP
             sticker,
             audio: audioInfo,
             upload: (filePath, meta) => sock.waUploadToServer(filePath, meta),
-            logger: sock.logger
+            logger: sock.logger,
+            // Sticker y audio se suben a la vez: son archivos independientes y
+            // en serie se sumaban los dos tiempos (1-2s por sticker).
+            parallelUpload: process.env.STICKER_SUBIDA_PARALELA !== '0'
         });
         if (!stickerMsg) return null;
         return await enviarStickerPreSubido(sock, jid, stickerMsg, quoted);

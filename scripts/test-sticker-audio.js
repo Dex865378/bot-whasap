@@ -201,6 +201,85 @@ function sockFalso({ fallaUpload = false } = {}) {
         }
     });
 
+    // REGRESIÓN del "no pude descargar el archivo, mándalo de nuevo": la media
+    // de WhatsApp se bajaba UNA sola vez con 20s fijos. Un video pesado o una
+    // URL vencida terminaban en ese aviso aunque un reintento lo rescatara.
+    await probar('!s reintenta la descarga y usa reuploadRequest en el segundo intento', async () => {
+        const { sock, estado } = sockFalso();
+        const msg = {
+            key: { remoteJid: '123@s.whatsapp.net', id: 'VIDEO3', fromMe: false },
+            message: { videoMessage: { mimetype: 'video/mp4', seconds: 2, fileLength: 1000 } }
+        };
+        const llamadas = [];
+        const sockOriginal = { updateMediaMessage: async () => 'reenviado' };
+        await execute(sock, '123@s.whatsapp.net', msg, [], {
+            start: '!s', cmd: '!s', txt: '!s', isGroup: false, sender: '123@s.whatsapp.net', pushName: 'Test',
+            botState: {}, db: {}, FFMPEG_PATH: 'ffmpeg', sockOriginal,
+            downloadMediaMessage: async (target, tipo, opciones) => {
+                llamadas.push(opciones || {});
+                if (llamadas.length === 1) throw new Error('download timeout');
+                return Buffer.from('VIDEO');
+            },
+            convertirAWebp: async () => fs.readFileSync(STICKER),
+            prepararAudioParaSticker: async () => null
+        });
+        assert.strictEqual(llamadas.length, 2, 'debe reintentar la descarga una vez');
+        assert.strictEqual(llamadas[0].reuploadRequest, undefined, 'el primer intento no pide reenvío');
+        assert.strictEqual(llamadas[1].reuploadRequest, sockOriginal.updateMediaMessage, 'el reintento pide reenvío a WhatsApp');
+        assert.strictEqual(estado.enviados.length, 1, 'el sticker sale igual tras el reintento');
+
+        // Sin sockOriginal el reintento sigue existiendo (no todo caller lo tiene).
+        const { sock: sock2, estado: estado2 } = sockFalso();
+        let n = 0;
+        await execute(sock2, '123@s.whatsapp.net', msg, [], {
+            start: '!s', cmd: '!s', txt: '!s', isGroup: false, sender: '123@s.whatsapp.net', pushName: 'Test',
+            botState: {}, db: {}, FFMPEG_PATH: 'ffmpeg',
+            downloadMediaMessage: async () => {
+                n++;
+                if (n === 1) throw new Error('download timeout');
+                return Buffer.from('VIDEO');
+            },
+            convertirAWebp: async () => fs.readFileSync(STICKER),
+            prepararAudioParaSticker: async () => null
+        });
+        assert.strictEqual(n, 2, 'reintenta aunque no haya reuploadRequest disponible');
+        assert.strictEqual(estado2.enviados.length, 1, 'manda el sticker en el reintento');
+    });
+
+    // REGRESIÓN de la lentitud: con la tabla fija el bot arrancaba un perfil de
+    // más y reencodeaba casi siempre (2-4s por sticker). El arranque aprende
+    // del peso real y la segunda vez cae directo en el perfil que entra.
+    await probar('el WebP aprende el peso real y la segunda conversión va en una pasada', async () => {
+        const { convertirAWebpBuffer } = require('../utils/stickerProcessor');
+        const kbpsReales = { 512: 300, 384: 150, 320: 90, 256: 55, 224: 35, 192: 20 };
+        const ejecutarFalso = (llamadas) => async (_bin, args) => {
+            if (args[0] === '-version') return { stdout: 'ffmpeg version 9.1', stderr: '' };
+            const vf = args[args.indexOf('-vf') + 1] || '';
+            const escala = Number((vf.match(/scale=(\d+):/) || [])[1] || 0);
+            const salida = args[args.indexOf('-y') + 1];
+            llamadas.push(escala);
+            // 10s de video con el peso real de ese perfil (sin EXIF: un buffer
+            // que no es RIFF se devuelve tal cual y conserva el tamaño).
+            fs.writeFileSync(salida, Buffer.alloc(Math.round((kbpsReales[escala] || 20) * 1024 * 10)));
+            return { stdout: '', stderr: '' };
+        };
+        const opciones = {
+            ffmpegPath: 'ffmpeg-test-inyectado',
+            segundos: 10,
+            calidad: 'alta',
+            videoThreads: 2,
+            maxBytes: 920 * 1024
+        };
+        const primera = [];
+        const r1 = await convertirAWebpBuffer(Buffer.from('VIDEO'), true, { ...opciones, ejecutar: ejecutarFalso(primera) });
+        assert.ok(r1 && r1.length <= 920 * 1024, 'la primera conversión debe terminar dentro del tope');
+        assert.ok(primera.length > 1, 'la primera vez reencodea porque no conoce el peso real');
+        const segunda = [];
+        const r2 = await convertirAWebpBuffer(Buffer.from('VIDEO'), true, { ...opciones, ejecutar: ejecutarFalso(segunda) });
+        assert.ok(r2 && r2.length <= 920 * 1024, 'la segunda también entra en el tope');
+        assert.deepStrictEqual(segunda, [320], 'la segunda arranca directo en 320px: una sola pasada');
+    });
+
     await probar('!s en video adjunta el audio del propio video', async () => {
         const { sock, estado } = sockFalso();
         const msg = {

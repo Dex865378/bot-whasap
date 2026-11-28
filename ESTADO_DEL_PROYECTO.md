@@ -258,6 +258,17 @@ Plan completo en `PLAN_RENDIMIENTO_RENDER.md`. Resumen de lo aplicado:
 - **Sin cambios para audios normales**: mono/estéreo estándar resuelven en el primer intento, sin tocar el volumen.
 - **Test de regresión**: `scripts/test-sticker-audio.js` simula el stderr real de ffmpeg y exige dos llamadas (normal + `pan`), audio válido y waveform; **falla sin el fix**.
 
+### Descargas con reintento y stickers más rápidos (v11.7.4, 2026-11-28)
+- **Síntoma**: el bot mandaba seguido *"No pude descargar ese archivo. Mándalo de nuevo"*, y pedir un sticker tardaba 15-25 s.
+- **Causa raíz (descarga)**: `downloadMediaMessage` se llamaba **una sola vez** con un timeout fijo de 20 s. Los videos HD de WhatsApp pesan 10-15 MB y en una conexión normal tardan más: el log mostraba `[STICKER] Descarga falló: download timeout` y el usuario tenía que reenviar el archivo. Nunca se usaba `reuploadRequest`, así que una URL vencida no se podía rescatar.
+- **Causa raíz (lentitud)**: la tabla `kbps` de `PERFILES_VIDEO_ALTA` venía de un video de pantalla y se quedaba corta con los videos de cámara reales (pesan 2-3x más), así que el bot arrancaba un perfil de más y reencodeaba el **82%** de los stickers (103 de 126 conversiones en el log).
+- **Fix descarga**: `timeoutDescarga(media)` escala con `fileLength` (20 s base, hasta 90 s para 15 MB) y `descargarMediaConReintentos()` hace 2 intentos: el segundo pide `reuploadRequest` a WhatsApp, que reenvía el archivo y arregla las URLs vencidas. Todo queda en el log (`Descarga OK: X MB en Y s`).
+- **Fix velocidad**: cada encode real enseña su peso por perfil y `perfilInicialAlta()` arranca directo en el perfil que de verdad entra (`kbpsDe` + `aprenderKbps`, media móvil por perfil). El sticker final queda **igual de calidad** (mismo perfil que antes se usaba como segundo intento), solo sin el reencode de más.
+- **Subida**: sticker y audio se suben en paralelo (`STICKER_SUBIDA_PARALELA=0` lo vuelve a poner en serie).
+- **Medido** (VID-20261127-WA0786.mp4, 1280x960, 19 s): conversión **8,68 s → 3,60 s** (58% menos) y el mismo WebP de 835 KB; descarga con tope de 42 s para 13,1 MB en vez de 20 s fijos.
+- **Sin tocar el anti-ban**: siguen igual el cooldown de **45 s por usuario**, el **global de 4 s**, el cupo de grupo apagado y el candado de reconexión.
+- **Tests de regresión**: `scripts/test-sticker-audio.js` exige que la descarga se reintente con `reuploadRequest` cuando la primera vence (falla con un solo intento) y que la segunda conversión de un video entre en **una sola pasada** (falla con la tabla fija).
+
 
 
 ### Baileys rc14 + estado de restricción 463 (v11.5.5, 2026-11-26)

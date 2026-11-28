@@ -44,14 +44,49 @@ async function enviarMenuConPortada(sock, chatId, msg, db, texto) {
 }
 
 const DOWNLOAD_MEDIA_TIMEOUT_MS = 20000;
-function descargarConTimeout(downloadMediaMessage, target, timeoutMs = DOWNLOAD_MEDIA_TIMEOUT_MS) {
+const DOWNLOAD_MEDIA_TIMEOUT_MAX_MS = 90000;
+// Un video HD de 15MB por WhatsApp tarda bastante más de 20s en bajar: con el
+// tope fijo se cortaba a la mitad y el usuario veía "no pude descargar" una y
+// otra vez. El tope ahora crece con el peso del archivo.
+function timeoutDescarga(media) {
+    const bytes = Number(media?.fileLength) || 0;
+    const porPeso = bytes > 0 ? Math.ceil(bytes / (400 * 1024)) * 1000 : 0;
+    return Math.min(DOWNLOAD_MEDIA_TIMEOUT_MAX_MS, Math.max(DOWNLOAD_MEDIA_TIMEOUT_MS, 12000 + porPeso));
+}
+
+function descargarConTimeout(downloadMediaMessage, target, timeoutMs = DOWNLOAD_MEDIA_TIMEOUT_MS, opcionesDescarga = {}) {
     let timer;
     return Promise.race([
-        downloadMediaMessage(target, 'buffer', {}),
+        downloadMediaMessage(target, 'buffer', opcionesDescarga),
         new Promise((_, reject) => {
             timer = setTimeout(() => reject(new Error('download timeout')), timeoutMs);
         })
     ]).finally(() => clearTimeout(timer));
+}
+
+// Descarga con reintento: el primero normal y el segundo pidiéndole a WhatsApp
+// que reenvíe el archivo (reuploadRequest), que es lo único que rescata una URL
+// vencida sin hacer que el usuario vuelva a mandar el video.
+async function descargarMediaConReintentos(downloadMediaMessage, target, media, sockOriginal, intentos = 2) {
+    const limite = timeoutDescarga(media);
+    let ultimo = null;
+    for (let i = 1; i <= intentos; i++) {
+        const t0 = Date.now();
+        const opcionesDescarga = (i > 1 && typeof sockOriginal?.updateMediaMessage === 'function')
+            ? { reuploadRequest: sockOriginal.updateMediaMessage }
+            : {};
+        try {
+            const buffer = await descargarConTimeout(downloadMediaMessage, target, limite, opcionesDescarga);
+            if (!buffer || !buffer.length) throw new Error('vacío');
+            console.log(`[STICKER] Descarga OK: ${(buffer.length / 1048576).toFixed(1)}MB en ${((Date.now() - t0) / 1000).toFixed(1)}s (intento ${i}, tope ${Math.round(limite / 1000)}s).`);
+            return buffer;
+        } catch (e) {
+            ultimo = e;
+            console.warn(`[STICKER] Descarga falló (intento ${i}/${intentos}, ${((Date.now() - t0) / 1000).toFixed(1)}s): ${String(e?.message || e).split('\n')[0].slice(0, 140)}`);
+            if (i < intentos) await new Promise(r => setTimeout(r, 700));
+        }
+    }
+    throw ultimo || new Error('vacío');
 }
 
 const MENU_SECCIONES = [
@@ -669,9 +704,9 @@ module.exports = {
                         : null;
 
                     const res = await stickerPool.procesarSticker({
-                        descargarMedia: () => descargarConTimeout(downloadMediaMessage, entradaMedia),
+                        descargarMedia: () => descargarMediaConReintentos(downloadMediaMessage, entradaMedia, media, sockOriginal),
                         descargarAudioCitado: (!esVideo && audioCitado)
-                            ? () => descargarConTimeout(downloadMediaMessage, { key: msg.key, message: citada })
+                            ? () => descargarMediaConReintentos(downloadMediaMessage, { key: msg.key, message: citada }, audioCitado, sockOriginal)
                             : null,
                         mediaProtoBytes,
                         audioProtoBytes,
@@ -708,7 +743,7 @@ module.exports = {
                 } else {
                     let buffer;
                     try {
-                        buffer = await descargarConTimeout(downloadMediaMessage, entradaMedia);
+                        buffer = await descargarMediaConReintentos(downloadMediaMessage, entradaMedia, media, sockOriginal);
                     } catch (eDesc) {
                         return manejarErrorDescarga(eDesc);
                     }
@@ -722,7 +757,7 @@ module.exports = {
                         if (!necesitaAudio) return null;
                         try {
                             if (audioCitado) {
-                                const audioBuf = await descargarConTimeout(downloadMediaMessage, { key: msg.key, message: citada });
+                                const audioBuf = await descargarMediaConReintentos(downloadMediaMessage, { key: msg.key, message: citada }, audioCitado, sockOriginal);
                                 if (audioBuf && audioBuf.length && audioBuf.length <= 15 * 1024 * 1024) {
                                     return await fallbackAudio(audioBuf, STICKER_MAX_SEGUNDOS);
                                 }
