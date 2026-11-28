@@ -14,27 +14,121 @@ module.exports = {
             if (!isAdmin) return sock.sendMessage(chatId, { text: '🚫 Solo *administradores* pueden expulsar miembros.' }, { quoted: msg });
             if (!isGroup) return sock.sendMessage(chatId, { text: '❌ Este comando solo funciona en grupos.' }, { quoted: msg });
 
+            // 1) Menciones reales (siempre van primero)
             const mencionados = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
-            if (mencionados.length === 0) {
+
+            // 2) Tokens de args: pueden ser números sueltos o nombres
+            // Un pegado largo llega como un solo arg con saltos de línea o comas:
+            // se vuelve a partir para aceptar listas de números pegadas.
+            const tokens = (args || [])
+                .flatMap(t => String(t || '').split(/[\s,;]+/))
+                .map(t => t.trim())
+                .filter(Boolean);
+            if (mencionados.length === 0 && tokens.length === 0) {
                 return sock.sendMessage(chatId, { text: '❌ Menciona al usuario que quieres expulsar.\nEjemplo: *!kick @usuario*' }, { quoted: msg });
             }
 
-            for (const jid of mencionados) {
-                try {
-                    await sock.groupParticipantsUpdate(chatId, [jid], 'remove');
-                    await sock.sendMessage(chatId, {
-                        text: `👢 @${jid.split('@')[0]} ha sido *expulsado del grupo*.`,
-                        mentions: [jid]
-                    });
-                    await delay(500);
-                } catch (e) {
-                    await sock.sendMessage(chatId, {
-                        text: `❌ No pude expulsar a @${jid.split('@')[0]}. ¿Soy admin con permisos suficientes?`,
-                        mentions: [jid]
-                    });
-                }
+            // Metadatos del grupo UNA sola vez (para validar presencia y resolver nombres)
+            let meta;
+            try {
+                meta = await sock.groupMetadata(chatId);
+            } catch (e) {
+                return sock.sendMessage(chatId, { text: '❌ No pude obtener los miembros del grupo.' }, { quoted: msg });
             }
-            return;
+            const participantes = meta?.participants || [];
+
+            // Objetivos en orden: menciones → números → nombres (deduplicados por JID)
+            const objetivos = [];
+            const agregar = (jid) => {
+                if (jid && !objetivos.includes(jid)) objetivos.push(jid);
+            };
+            mencionados.forEach(agregar);
+
+            // Normaliza texto para comparar nombres sin mayúsculas ni acentos
+            const normalizar = (texto) => String(texto || '')
+                .normalize('NFD')
+                .replace(/[\u0300-\u036f]/g, '')
+                .trim()
+                .toLowerCase();
+
+            for (const token of tokens) {
+                // Número suelto: "54911234567", "+54 9 11 2345-6789", "...@s.whatsapp.net", "@54911234567"
+                const soloDigitos = token.replace(/\D/g, '');
+                if (soloDigitos.length >= 8 && soloDigitos.length <= 15) {
+                    agregar(`${soloDigitos}@s.whatsapp.net`);
+                    continue;
+                }
+
+                // Nombre: solo si coincide EXACTAMENTE un participante (si es ambiguo, no se expulsa)
+                const buscado = normalizar(token);
+                if (!buscado) continue;
+                const coincidencias = participantes.filter(p =>
+                    normalizar(p.notify) === buscado || normalizar(p.name) === buscado
+                );
+                if (coincidencias.length === 1) agregar(coincidencias[0].id);
+            }
+
+            // Tope: máximo 50 objetivos por comando
+            const pedidos = objetivos.length;
+            const excedidos = Math.max(0, pedidos - 50);
+            const lista = objetivos.slice(0, 50);
+
+            // 3) Los que ya no están en el grupo se cuentan y NO se patean
+            const idsGrupo = new Set(participantes.map(p => p.id));
+            const noEstaban = [];
+            const aExpulsar = [];
+            for (const jid of lista) {
+                if (idsGrupo.has(jid)) aExpulsar.push(jid);
+                else noEstaban.push(jid);
+            }
+
+            const expulsados = [];
+            const fallaron = [];
+
+            // WhatsApp puede devolver status distinto de 200 (403: no es del
+            // grupo, 409: ya se fue) SIN lanzar error. Esos cuentan como fallo.
+            const repartir = (respuesta, lote) => {
+                const estados = new Map();
+                if (Array.isArray(respuesta)) {
+                    for (const item of respuesta) {
+                        if (item && item.jid) estados.set(item.jid, String(item.status ?? '200'));
+                    }
+                }
+                for (const jid of lote) {
+                    if ((estados.get(jid) ?? '200') === '200') expulsados.push(jid);
+                    else fallaron.push(jid);
+                }
+            };
+
+            // 6 y 7) Expulsión en lotes de 10; si un lote falla entero, se reintenta de a uno
+            for (let i = 0; i < aExpulsar.length; i += 10) {
+                const lote = aExpulsar.slice(i, i + 10);
+                try {
+                    const respuesta = await sock.groupParticipantsUpdate(chatId, lote, 'remove');
+                    repartir(respuesta, lote);
+                } catch (e) {
+                    for (const jid of lote) {
+                        try {
+                            const respuesta = await sock.groupParticipantsUpdate(chatId, [jid], 'remove');
+                            repartir(respuesta, [jid]);
+                        } catch (e2) {
+                            fallaron.push(jid);
+                        }
+                    }
+                }
+                // Pausa entre lotes (nunca después del último)
+                if (i + 10 < aExpulsar.length && typeof delay === 'function') await delay(1500);
+            }
+
+            // 8) UN solo mensaje final con el resumen
+            let texto = `🧹 *Limpieza del grupo*\n━━━━━━━━━━━━━━\nExpulsados: ${expulsados.length}\nNo estaban: ${noEstaban.length}\nFallaron: ${fallaron.length}`;
+            if (excedidos > 0) texto += `\n⚠️ Pediste ${pedidos} y el máximo es 50: solo procesé los primeros 50.`;
+            if (fallaron.length > 0) texto += `\n❌ No pude expulsar a: ${fallaron.map(j => `@${j.split('@')[0]}`).join(', ')}`;
+
+            // 10) Log para diagnóstico
+            console.log(`[KICK] grupo=${chatId} pedidos=${pedidos} expulsados=${expulsados.length} noEstaban=${noEstaban.length} fallaron=${fallaron.length}`);
+
+            return sock.sendMessage(chatId, { text: texto, mentions: fallaron });
         }
 
         // ==========================================

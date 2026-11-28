@@ -1,12 +1,12 @@
 {
   "name": "neko-manga-bot",
-  "version": "11.7.4",
+  "version": "11.7.5",
   "description": "Bot de WhatsApp para Mangas - Neko Engine v11.1 (Baileys + Turso)",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
     "worker": "node worker-pc.js",
-    "test": "node scripts/smoke-test.js && node scripts/test-menu.js",
+    "test": "node scripts/smoke-test.js && node scripts/test-menu.js && node scripts/test-kick-lote.js",
     "test-stickers": "node scripts/test-sticker-audio.js && node scripts/test-sticker-cache.js",
     "test-sticker-cache": "node scripts/test-sticker-cache.js",
     "test-anti-ban": "node scripts/test-anti-ban.js",

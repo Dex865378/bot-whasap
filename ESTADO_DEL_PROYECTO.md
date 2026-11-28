@@ -269,6 +269,17 @@ Plan completo en `PLAN_RENDIMIENTO_RENDER.md`. Resumen de lo aplicado:
 - **Sin tocar el anti-ban**: siguen igual el cooldown de **45 s por usuario**, el **global de 4 s**, el cupo de grupo apagado y el candado de reconexión.
 - **Tests de regresión**: `scripts/test-sticker-audio.js` exige que la descarga se reintente con `reuploadRequest` cuando la primera vence (falla con un solo intento) y que la segunda conversión de un video entre en **una sola pasada** (falla con la tabla fija).
 
+### Expulsar en lote con números sueltos (v11.7.5, 2026-11-28)
+- **Motivo**: `!kick` solo entendía menciones (`@usuario`) y expulsaba de a uno con 500 ms por persona; para limpiar un grupo había que etiquetar a cada uno.
+- **Ahora**: `!kick 54911234567 54911234568 ...` acepta **números sueltos** (con o sin `+`, espacios, guiones, `@s.whatsapp.net` o `@numero`), **menciones** y **nombres de participantes** (match exacto; si dos se llaman igual, no se expulsa a ninguno). También acepta una lista pegada con saltos de línea o comas.
+- **No hace falta etiquetar a nadie**: se pueden pegar solo los números.
+- **Lotes**: se expulsa con `groupParticipantsUpdate(chatId, lote, 'remove')` de **10 en 10** con **1,5 s** entre lotes (50 como máximo por comando). Un solo mensaje de resumen por comando: `Expulsados / No estaban / Fallaron`.
+- **Si alguien ya no está o se fue**: se cruza contra `groupMetadata`, se cuenta en *No estaban* y **el bucle sigue con el siguiente**. Si WhatsApp devuelve status distinto de 200 (403 no es del grupo, 409 ya se fue) se cuenta como fallo sin cortar.
+- **Si un lote falla entero** (un JID inválido puede tumbar el lote), ese lote se reintenta **de a uno** y solo se reporta el que falló.
+- **Anti-ban**: lotes chicos, pausa entre lotes, un mensaje al final y tope de 50 por comando. Sigue siendo solo admins, solo grupos, y el bot necesita ser admin con permiso de eliminar.
+- **Medido en tests**: 3 números → 1 sola llamada; 12 con 1 fallo → 11 expulsados y sigue; 60 → procesa 50; lista pegada con saltos de línea → 3 jids.
+- **Test de regresión**: `npm run test-kick` (`scripts/test-kick-lote.js`) cubre números, menciones, nombres, ausentes, status 403, lote que falla entero, tope 50 y lista pegada. Está incluido en `npm test`.
+
 
 
 ### Baileys rc14 + estado de restricción 463 (v11.5.5, 2026-11-26)

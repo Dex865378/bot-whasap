@@ -1,0 +1,148 @@
+// Tests de `!kick` en lote: números sueltos, menciones y nombres, sin cortar
+// el bucle cuando alguien ya no está en el grupo. Se corre con `npm run test-kick`.
+const assert = require('assert');
+const { execute } = require('../commands/social');
+
+const GRUPO = '120363000000000001@g.us';
+const BOT = '5491100000000@s.whatsapp.net';
+
+const numero = (n) => `54911${String(n).padStart(8, '0')}`;
+const jid = (n) => `${numero(n)}@s.whatsapp.net`;
+
+function participantes(total, extra = []) {
+    const lista = [];
+    for (let i = 1; i <= total; i++) lista.push({ id: jid(i), notify: `Usuario ${i}`, admin: null });
+    return lista.concat(extra);
+}
+
+function sockFalso(participants, opciones = {}) {
+    const estado = { llamadas: [], enviados: [], metadatos: 0 };
+    const fallidos = opciones.fallidos || new Set();
+    const sock = {
+        user: { id: BOT },
+        groupMetadata: async () => {
+            estado.metadatos++;
+            return { participants };
+        },
+        sendMessage: async (chat, payload) => { estado.enviados.push(payload); },
+        groupParticipantsUpdate: async (chat, jids, accion) => {
+            estado.llamadas.push({ jids: [...jids], accion });
+            if (opciones.fallarLotes && estado.llamadas.length <= opciones.fallarLotes && jids.length > 1) {
+                throw new Error('fallo del lote entero');
+            }
+            if (jids.some((j) => fallidos.has(j))) throw new Error('no se pudo expulsar');
+            return jids.map((j) => ({ status: opciones.estados?.[j] || '200', jid: j }));
+        }
+    };
+    return { sock, estado };
+}
+
+function msgCon(texto, mencionados = []) {
+    return {
+        key: { remoteJid: GRUPO, id: 'KICK' + Math.random().toString(36).slice(2), fromMe: false },
+        message: { extendedTextMessage: { text: texto, contextInfo: { mentionedJid: mencionados } } }
+    };
+}
+
+function extras(isAdmin = true) {
+    return {
+        start: '!kick', cmd: '!kick', txt: '!kick',
+        sender: jid(99), isGroup: true, isAdmin, isGlobalAdmin: false,
+        db: {}, botState: {}, delay: async () => {}, ADMIN_NUM: numero(99)
+    };
+}
+
+const textoTodo = (estado) => estado.enviados.map((e) => e.text || '').join('\n');
+
+let ok = 0;
+let fallos = 0;
+async function probar(nombre, fn) {
+    try { await fn(); ok++; console.log('✅ ' + nombre); }
+    catch (e) { fallos++; console.log('❌ ' + nombre + ': ' + e.message); }
+}
+
+(async () => {
+    await probar('3 números sueltos se expulsan en un solo lote', async () => {
+        const { sock, estado } = sockFalso(participantes(5));
+        await execute(sock, GRUPO, msgCon(`!kick ${numero(1)} ${numero(2)} ${numero(3)}`), [numero(1), numero(2), numero(3)], extras());
+        assert.strictEqual(estado.llamadas.length, 1, 'debe ser un solo groupParticipantsUpdate');
+        assert.strictEqual(estado.llamadas[0].jids.length, 3, 'los tres jids van en el lote');
+        assert.strictEqual(estado.llamadas[0].accion, 'remove');
+        assert.strictEqual(estado.enviados.length, 1, 'un solo mensaje al final, no uno por persona');
+        assert.ok(/Expulsados:\s*3/.test(textoTodo(estado)), 'el resumen cuenta 3 expulsados');
+    });
+
+    await probar('mezcla de mención y número, sin duplicar', async () => {
+        const { sock, estado } = sockFalso(participantes(6));
+        await execute(sock, GRUPO, msgCon('!kick', [jid(3)]), [`@${numero(3)}`, numero(4)], extras());
+        assert.strictEqual(estado.llamadas.length, 1);
+        assert.deepStrictEqual(estado.llamadas[0].jids.sort(), [jid(3), jid(4)].sort(), 'el 3 aparece una vez sola');
+        assert.ok(/Expulsados:\s*2/.test(textoTodo(estado)));
+    });
+
+    await probar('el que ya no está se saltea y el resto sigue', async () => {
+        const { sock, estado } = sockFalso(participantes(2));
+        await execute(sock, GRUPO, msgCon('!kick'), [numero(1), numero(2), numero(7)], extras());
+        const jids = estado.llamadas.flatMap((l) => l.jids);
+        assert.ok(!jids.includes(jid(7)), 'al ausente no se le llama nunca');
+        assert.deepStrictEqual(jids.sort(), [jid(1), jid(2)].sort());
+        assert.ok(/No estaban:\s*1/.test(textoTodo(estado)));
+        assert.ok(/Expulsados:\s*2/.test(textoTodo(estado)));
+    });
+
+    await probar('sin admin no toca a nadie', async () => {
+        const { sock, estado } = sockFalso(participantes(3));
+        await execute(sock, GRUPO, msgCon('!kick'), [numero(1)], extras(false));
+        assert.strictEqual(estado.llamadas.length, 0, 'no debe intentar expulsar');
+        assert.strictEqual(estado.enviados.length, 1);
+    });
+
+    await probar('si el lote falla entero reintenta de a uno y no corta', async () => {
+        const { sock, estado } = sockFalso(participantes(15), { fallarLotes: 1, fallidos: new Set([jid(5)]) });
+        const args = Array.from({ length: 12 }, (_, i) => numero(i + 1));
+        await execute(sock, GRUPO, msgCon('!kick'), args, extras());
+        assert.ok(estado.llamadas.some((l) => l.jids.length === 1 && l.jids[0] === jid(5)), 'reintentó al 5 solo');
+        assert.ok(estado.llamadas.some((l) => l.jids.includes(jid(12))), 'llegó hasta el último');
+        assert.ok(/Fallaron:\s*1/.test(textoTodo(estado)), 'el 5 cuenta como fallo');
+        assert.ok(/Expulsados:\s*11/.test(textoTodo(estado)), 'los otros 11 salen');
+    });
+
+    await probar('lista pegada con saltos de línea y comas', async () => {
+        const { sock, estado } = sockFalso(participantes(4));
+        await execute(sock, GRUPO, msgCon('!kick'), [`${numero(1)}\n${numero(2)},${numero(3)}`], extras());
+        assert.strictEqual(estado.llamadas.length, 1);
+        assert.deepStrictEqual(estado.llamadas[0].jids.sort(), [jid(1), jid(2), jid(3)].sort());
+    });
+
+    await probar('un status 403 en el lote cuenta como fallo y no corta', async () => {
+        const { sock, estado } = sockFalso(participantes(4), { estados: { [jid(2)]: '403' } });
+        await execute(sock, GRUPO, msgCon('!kick'), [numero(1), numero(2), numero(3)], extras());
+        assert.ok(/Expulsados:\s*2/.test(textoTodo(estado)), 'los otros dos sí salen');
+        assert.ok(/Fallaron:\s*1/.test(textoTodo(estado)), 'el 403 se reporta como fallo');
+    });
+
+    await probar('tope de 50 por comando', async () => {
+        const { sock, estado } = sockFalso(participantes(60));
+        const args = Array.from({ length: 60 }, (_, i) => numero(i + 1));
+        await execute(sock, GRUPO, msgCon('!kick'), args, extras());
+        const jids = estado.llamadas.flatMap((l) => l.jids);
+        assert.strictEqual(jids.length, 50, 'solo procesa 50');
+        assert.ok(/Expulsados:\s*50/.test(textoTodo(estado)));
+    });
+
+    await probar('nombre exacto sí, nombre repetido no', async () => {
+        const extra = [
+            { id: jid(80), notify: 'Ana' },
+            { id: jid(81), notify: 'Repetido' },
+            { id: jid(82), notify: 'Repetido' }
+        ];
+        const { sock, estado } = sockFalso(participantes(3, extra));
+        await execute(sock, GRUPO, msgCon('!kick Ana Repetido'), ['Ana', 'Repetido'], extras());
+        const jids = estado.llamadas.flatMap((l) => l.jids);
+        assert.ok(jids.includes(jid(80)), 'Ana se resuelve por nombre');
+        assert.ok(!jids.includes(jid(81)) && !jids.includes(jid(82)), 'nombre ambiguo no se expulsa');
+    });
+
+    console.log(fallos === 0 ? '🎉 TEST KICK LOTE OK' : `❌ ${fallos} caso(s) fallaron`);
+    process.exit(fallos === 0 ? 0 : 1);
+})();
