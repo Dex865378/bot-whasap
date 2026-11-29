@@ -333,7 +333,8 @@ const MENU_SECCIONES = [
         titulo: 'HERRAMIENTAS',
         resumen: 'Stickers, voz, letras y utilidades',
         items: [
-            { cmd: '!s', desc: 'Sticker de imagen o video/audio sin tope de duración (responde o pon !s).' },
+            { cmd: '!s', desc: 'Sticker de imagen, video o GIF sin tope de duración.' },
+            { cmd: '!sa', desc: 'Reenvía un sticker que ya trae sonido (responde al sticker con !sa).' },
             { cmd: '!toimg', desc: 'Convertir sticker a foto.' },
             { cmd: '!decir <texto>', desc: 'El bot lo dice con voz grave.' },
             { cmd: '!setdecir', desc: 'Ver los 15 idiomas de !decir.' },
@@ -414,6 +415,7 @@ function formatearAyudaComando(commandName, help) {
 module.exports = {
     name: 'main',
     isMultiple: true,
+    // !sa no va en esta lista: vive en commands/stickerAudio.js y el cargador lo registra solo.
     names: ['!menu', '!menu2', '!help', '!s', '!sticker', '!toimg'],
     async execute(sock, chatId, msg, args, { start, cmd, txt, isGroup, sender, pushName, downloadMediaMessage, convertirAWebp, extraerAudioSticker, prepararAudioParaSticker, stickerPool, limpiarCachePostSticker, getMediaConn, sockOriginal, FFMPEG_PATH, botState, db }) {
 
@@ -624,7 +626,7 @@ module.exports = {
                 // desde el log de Render sin adivinar.
                 if (quoted) console.warn('[STICKER] Citado sin media reconocible. Claves:', Object.keys(quoted).join(','));
                 return sock.sendMessage(chatId, {
-                    text: '*Como usar el sticker maker:*\n\n• Responde a una imagen/video con *!s*.\n• Video/GIF: sin tope de duración (si dura mucho se baja la calidad para que entre en WhatsApp), sale con sonido.\n• Imagen con sonido: responde al audio con la imagen y pon *!s* de caption.\n\nEl sonido se reproduce en clientes con stickers con sonido (beta).'
+                    text: '*Sticker maker*\n\n• Responde a una imagen, video o GIF con *!s*.\n• Para audio, responde al audio con la imagen y escribe *!s*.'
                 }, { quoted: msg });
             }
 
@@ -653,8 +655,8 @@ module.exports = {
                 const msgCaduco = eDesc.message && (eDesc.message.includes('404') || eDesc.message.includes('410') || eDesc.message.includes('vacío'));
                 return sock.sendMessage(chatId, {
                     text: msgCaduco
-                        ? '⚠️ *No pude descargar ese archivo.*\n\nLos mensajes viejos caducan en WhatsApp: mándalo de nuevo al chat y responde *!s*.'
-                        : '⚠️ *No pude descargar ese archivo.*\n\nMándalo de nuevo al chat y responde *!s*.'
+                        ? 'No pude descargar el archivo. Mándalo de nuevo y responde *!s*.'
+                        : 'No pude descargar el archivo. Mándalo de nuevo.'
                 }, { quoted: msg });
             };
 
@@ -720,14 +722,14 @@ module.exports = {
                         maxBytes: 15 * 1024 * 1024
                     });
                     if (res.overloaded) {
-                        return sock.sendMessage(chatId, { text: '⏳ *Hay muchos stickers en fila.*\nEspera unos segundos y manda el tuyo de nuevo.' }, { quoted: msg });
+                        return sock.sendMessage(chatId, { text: 'Hay muchos stickers en fila. Espera unos segundos.' }, { quoted: msg });
                     }
                     if (res.downloadError) return manejarErrorDescarga(res.downloadError);
                     if (res.empty) {
-                        return sock.sendMessage(chatId, { text: '⚠️ *No pude descargar ese archivo.*\n\nMándalo de nuevo al chat y responde *!s*.' }, { quoted: msg });
+                        return sock.sendMessage(chatId, { text: 'No pude descargar el archivo. Mándalo de nuevo.' }, { quoted: msg });
                     }
                     if (res.tooLarge) {
-                        return sock.sendMessage(chatId, { text: '⚠️ *Archivo muy pesado* (más de 15MB).\nManda un video más corto o una imagen más liviana.' }, { quoted: msg });
+                        return sock.sendMessage(chatId, { text: 'Archivo muy pesado (máx. 15 MB). Manda uno más liviano.' }, { quoted: msg });
                     }
                     if (res.preuploadedStickerMsg) {
                         const envio = await enviarStickerPreSubido(sock, chatId, res.preuploadedStickerMsg, msg);
@@ -748,10 +750,10 @@ module.exports = {
                         return manejarErrorDescarga(eDesc);
                     }
                     if (!buffer || buffer.length === 0) {
-                        return sock.sendMessage(chatId, { text: '⚠️ *No pude descargar ese archivo.*\n\nMándalo de nuevo al chat y responde *!s*.' }, { quoted: msg });
+                        return sock.sendMessage(chatId, { text: 'No pude descargar el archivo. Mándalo de nuevo.' }, { quoted: msg });
                     }
                     if (buffer.length > 15 * 1024 * 1024) {
-                        return sock.sendMessage(chatId, { text: '⚠️ *Archivo muy pesado* (más de 15MB).\nManda un video más corto o una imagen más liviana.' }, { quoted: msg });
+                        return sock.sendMessage(chatId, { text: 'Archivo muy pesado (máx. 15 MB). Manda uno más liviano.' }, { quoted: msg });
                     }
                     const tareaAudio = (async () => {
                         if (!necesitaAudio) return null;
@@ -773,7 +775,7 @@ module.exports = {
                 }
 
                 if (!stiker) {
-                    return sock.sendMessage(chatId, { text: '❌ *No pude convertirlo* (formato raro).\nPrueba con otra imagen o GIF.' });
+                    return sock.sendMessage(chatId, { text: 'No pude convertirlo. Prueba con otra imagen o GIF.' });
                 }
 
                 if (audio && audio.buffer && audio.buffer.length && audio.waveform && audio.waveform.length) {
@@ -796,7 +798,7 @@ module.exports = {
                 return enviadoSinSonido;
             } catch (e) {
                 console.error('[STICKER] Error:', e.message);
-                return sock.sendMessage(chatId, { text: '❌ Error al crear sticker.' });
+                return sock.sendMessage(chatId, { text: 'Error al crear sticker.' });
             } finally {
                 if (typeof limpiarCachePostSticker === 'function') {
                     Promise.resolve(limpiarCachePostSticker()).catch(() => { });
@@ -872,7 +874,7 @@ module.exports = {
                 }, { quoted: msg });
             } catch (e) {
                 console.error('❌ [toimg] Error:', e.message, '| stderr:', String(e.stderr || '').slice(0, 300));
-                return sock.sendMessage(chatId, { text: '❌ No pude convertir ese sticker.\n\nProbá con otro: los stickers de *Lottie* (animación vectorial) no se pueden convertir a imagen.' }, { quoted: msg });
+                return sock.sendMessage(chatId, { text: 'No pude convertir ese sticker. Los stickers Lottie no se pueden convertir.' }, { quoted: msg });
             } finally {
                 // Antes los temporales quedaban en disco si ffmpeg fallaba.
                 try { fs.unlinkSync(tmpIn); } catch (e) { }

@@ -333,6 +333,40 @@ function sockFalso({ fallaUpload = false } = {}) {
         assert.ok(leerAudioDelMensaje(estado.capturado), 'el mensaje debe llevar el campo 26');
     });
 
+    // Regresión: el camino de imagen no debe cambiar al agregar stickers.
+    await probar('imagen + audio citado sigue funcionando (regresión)', async () => {
+        const { sock, estado } = sockFalso();
+        const msg = {
+            key: { remoteJid: '123@s.whatsapp.net', id: 'IMGREGR', fromMe: false },
+            message: {
+                imageMessage: {
+                    mimetype: 'image/jpeg', caption: '!s',
+                    contextInfo: {
+                        quotedMessage: {
+                            audioMessage: { ptt: true, mimetype: 'audio/ogg; codecs=opus', seconds: 2 }
+                        }
+                    }
+                }
+            }
+        };
+        const descargas = [];
+        await execute(sock, '123@s.whatsapp.net', msg, [], {
+            start: '!s', cmd: '!s', txt: '!s', isGroup: false, sender: '123@s.whatsapp.net', pushName: 'Test',
+            botState: {}, db: {}, FFMPEG_PATH: 'ffmpeg',
+            downloadMediaMessage: async (m) => {
+                if (m.message?.imageMessage) { descargas.push('imagen'); return Buffer.from('IMAGEN'); }
+                if (m.message?.audioMessage) { descargas.push('audio'); return Buffer.from('AUDIO'); }
+                throw new Error('descarga inesperada');
+            },
+            convertirAWebp: async () => fs.readFileSync(STICKER),
+            prepararAudioParaSticker: async () => ({ buffer: Buffer.from('OggSaudio'), segundos: 2, waveform: Buffer.alloc(64, 9) })
+        });
+        assert.deepStrictEqual(descargas, ['imagen', 'audio'], 'mantiene el orden imagen -> audio');
+        assert.strictEqual(estado.relay, 1, 'sigue mandando la imagen con sonido');
+        assert.strictEqual(estado.enviados.length, 0, 'no debe caer a la ayuda');
+        assert.ok(leerAudioDelMensaje(estado.capturado), 'el mensaje debe llevar el campo 26');
+    });
+
     await probar('!s sin audio cae al sticker normal', async () => {
         const { sock, estado } = sockFalso();
         const msg = {
@@ -430,6 +464,18 @@ function sockFalso({ fallaUpload = false } = {}) {
         });
         assert.strictEqual(estado.relay, 1, 'debe mandar el sticker con sonido');
         assert.ok(!estado.enviados.some(m => String(m.content?.text || '').includes('demasiado largo')), 'no debe avisar de video largo');
+    });
+
+    await probar('!s sin media no mezcla la ayuda con !sa', async () => {
+        const { sock, estado } = sockFalso();
+        const msg = { key: { remoteJid: '123@s.whatsapp.net', id: 'SHELP', fromMe: false }, message: { conversation: '!s' } };
+        await execute(sock, '123@s.whatsapp.net', msg, [], {
+            start: '!s', cmd: '!s', txt: '!s', isGroup: false, sender: '123@s.whatsapp.net', pushName: 'Test',
+            botState: {}, db: {}, FFMPEG_PATH: 'ffmpeg'
+        });
+        const texto = String(estado.enviados[0]?.content?.text || '');
+        assert.ok(texto.includes('!s'), 'la ayuda debe explicar !s');
+        assert.ok(!texto.includes('!sa'), 'la ayuda de !s no debe mencionar !sa');
     });
 
     // REGRESION del 'no se pudo reproducir el sonido': audio mudo mandaba
@@ -813,24 +859,30 @@ function sockFalso({ fallaUpload = false } = {}) {
         try { fs.unlinkSync(tmpFresh); } catch (_) { }
     });
 
-    await probar('index.js exime !s y !sticker de cooldowns, antiSpam y semaforo global', () => {
+    await probar('index.js exime !s, !sticker y !sa de cooldowns, antiSpam y semaforo global', () => {
         const idxSrc = fs.readFileSync(path.join(RAIZ, 'index.js'), 'utf8');
-        assert.ok(idxSrc.includes("UNLIMITED_STICKER_CMDS = new Set(['!s', '!sticker'])"), 'debe definir UNLIMITED_STICKER_CMDS');
+        assert.ok(idxSrc.includes("UNLIMITED_STICKER_CMDS = new Set(['!s', '!sticker', '!sa'])"), 'debe definir UNLIMITED_STICKER_CMDS con !sa');
         const heavyMatch = idxSrc.match(/const heavyCmds = \[([^\]]+)\]/);
-        assert.ok(heavyMatch && !heavyMatch[1].includes("'!s'") && !heavyMatch[1].includes("'!sticker'"), '!s y !sticker fuera de heavyCmds');
+        assert.ok(heavyMatch && !heavyMatch[1].includes("'!s'") && !heavyMatch[1].includes("'!sticker'") && !heavyMatch[1].includes("'!sa'"), '!s, !sticker y !sa fuera de heavyCmds');
         assert.ok(idxSrc.includes('!esStickerIlimitado'), 'debe eximir !s/!sticker en antiSpam / dupCmd / cooldown global');
         assert.ok(idxSrc.includes('!esStickerCmd'), '!s debe usar carril independiente de adquirirSlotMensaje');
+        assert.ok(/const esStickerCmd = \/\^!\(sa\|s\|sticker\)/.test(idxSrc), '!sa también debe usar el carril de stickers');
         assert.ok(idxSrc.includes('cachedGroupMetadata:'), 'makeWASocket debe usar cachedGroupMetadata para evitar query por mensaje');
         assert.ok(idxSrc.includes('tursoAuthFlush'), 'apagar() debe hacer flush de claves Signal en Turso');
     });
 
-    await probar('avisa cuantos segundos faltan con el mensaje exacto cuando pegan el cooldown (45 s)', () => {
+    await probar('avisa cuantos segundos faltan, solo del comando usado y sin mezclar !s con !sa', () => {
         const idxSrc = fs.readFileSync(path.join(RAIZ, 'index.js'), 'utf8');
         assert.ok(/STICKER_USER_COOLDOWN_MS\s*=\s*envInt\(\s*['"]STICKER_USER_COOLDOWN_MS['"]\s*,\s*45000/.test(idxSrc), 'cooldown por defecto debe ser 45000 ms (45 s)');
         assert.ok(!/if \(stickerWait > 0\) return;/.test(idxSrc), 'no debe salir en silencio al pegar el cooldown');
-        assert.ok(idxSrc.includes("'!s-wait-notice'"), 'el aviso lleva su propio cooldown para no spamear');
-        assert.ok(idxSrc.includes('faltan ${stickerWait} segundos para volver a usar el comando !s para hacer esticker con audio'),
-            'el aviso debe usar exactamente: faltan ${stickerWait} segundos para volver a usar el comando !s para hacer esticker con audio');
+        assert.ok(idxSrc.includes('textoAvisoSticker({ comando: start, segundos: stickerWait })'), 'el aviso debe usar el comando real, no un texto fijo');
+        assert.ok(idxSrc.includes('enviarAvisoInmediato'), 'el aviso debe salir directo, sin cola ni typing');
+        assert.ok(idxSrc.includes('AVISO_STICKER_COOLDOWN_MS'), 'el aviso lleva su propio cooldown corto');
+        assert.ok(!idxSrc.includes('comandos de stickers (!s / !sa)'), 'no debe mezclar !s y !sa en el aviso');
+        const gate = idxSrc.slice(idxSrc.lastIndexOf('RATE LIMIT DE STICKERS'), idxSrc.indexOf('COOLDOWN GLOBAL (anti-spam'));
+        assert.ok(gate.includes('enviarAvisoInmediato'), 'el aviso debe salir directo');
+        assert.ok(!gate.includes('enviarConCola'), 'el aviso no debe pasar por la cola con typing');
+        assert.ok(!gate.includes("'!s-wait-notice'"), 'el aviso ya no debe compartir la key vieja de 15 s');
     });
 
     await probar('turso-auth precarga claves Signal en RAM, coalesce escrituras y hace flush batch', async () => {

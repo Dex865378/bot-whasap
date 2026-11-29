@@ -589,7 +589,7 @@ const helpData = {
         cooldown: 'Ninguno'
     },
     '!s': {
-        desc: 'Crea un sticker de imagen, GIF o video (sin tope de duración: si el video es largo se baja la calidad para entrar en WhatsApp). Videos e imágenes con audio citado conservan el sonido completo.',
+        desc: 'Crea un sticker de imagen, video o GIF, sin tope de duración. Conserva el audio citado.',
         usage: '!s (responde a imagen/video o ponlo de caption)',
         ejemplo: '!s\n(responder a audio con imagen y caption !s)',
         args: 'Imagen, video/GIF o documento multimedia',
@@ -597,12 +597,20 @@ const helpData = {
         alias: '!sticker'
     },
     '!sticker': {
-        desc: 'Alias de !s. Crea un sticker de imagen, GIF o video (sin tope de duración) con soporte de sonido.',
+        desc: 'Alias de !s. Crea un sticker de imagen, video o GIF, sin tope de duración.',
         usage: '!sticker',
         ejemplo: '!sticker',
         args: 'Imagen, video/GIF o documento multimedia',
         cooldown: '45 segundos por usuario',
         alias: '!s'
+    },
+    '!sa': {
+        desc: 'Reenvía un sticker que ya trae sonido.',
+        usage: '!sa (respondiendo a un sticker con audio)',
+        ejemplo: '!sa',
+        args: 'Sticker con audio',
+        cooldown: '45 segundos por usuario',
+        alias: 'Ninguno'
     },
     '!bot': {
         desc: 'Activa o desactiva el bot en el grupo.',
