@@ -638,7 +638,7 @@ async function enviarBienvenida(sock, groupId, participantJid) {
 // Se salta si la bienvenida está apagada o si el admin apagó el sticker.
 async function enviarStickerBienvenida(sock, groupId, cantidad = 1) {
     try {
-        const conf = await db.tieneBienvenida(groupId).catch(() => ({ activa: false }));
+        const conf = await db.tieneBienvenida(groupId).catch(() => ({ activa: true }));
         if (!conf.activa) return 0;
         const sticker = (await db.getPortada('sticker_bienvenida', groupId).catch(() => null)) || getBienvenidaAssets().stk;
         return await enviarStickersSiActivo({ sock, db, groupId, clave: 'bienvenida', sticker, cantidad, etiqueta: 'bienvenida' });
@@ -652,7 +652,7 @@ async function enviarStickerBienvenida(sock, groupId, cantidad = 1) {
 // si no hay, el sticker por defecto (el mismo archivo que la bienvenida).
 async function enviarStickerDespedida(sock, groupId, cantidad = 1) {
     try {
-        const conf = await db.tieneDespedida(groupId).catch(() => ({ activa: false }));
+        const conf = await db.tieneDespedida(groupId).catch(() => ({ activa: true }));
         if (!conf.activa) return 0;
         const sticker = (await db.getPortada('sticker_despedida', groupId).catch(() => null)) || getBienvenidaAssets().stk;
         return await enviarStickersSiActivo({ sock, db, groupId, clave: 'despedida', sticker, cantidad, etiqueta: 'despedida' });
@@ -672,7 +672,7 @@ function saludarEntradas(sock, groupId, jids) {
     if (!jids || jids.length === 0) return;
     Promise.allSettled(jids.map(p => enviarBienvenida(sock, groupId, p))).catch(() => {});
     for (const p of jids) {
-        oleadaBienvenidas.agregar(groupId, p, (cantidad) => enviarStickerBienvenida(sock, groupId, cantidad));
+        oleadaBienvenidas.agregar(groupId, p, (cantidad) => enviarStickerBienvenida(activeSock || sock, groupId, cantidad));
     }
 }
 
@@ -680,7 +680,7 @@ function despedirSalidas(sock, groupId, jids) {
     if (!jids || jids.length === 0) return;
     Promise.allSettled(jids.map(p => enviarDespedida(sock, groupId, p))).catch(() => {});
     for (const p of jids) {
-        oleadaDespedidas.agregar(groupId, p, (cantidad) => enviarStickerDespedida(sock, groupId, cantidad));
+        oleadaDespedidas.agregar(groupId, p, (cantidad) => enviarStickerDespedida(activeSock || sock, groupId, cantidad));
     }
 }
 

@@ -305,11 +305,12 @@ Plan completo en `PLAN_RENDIMIENTO_RENDER.md`. Resumen de lo aplicado:
 
 ### Bienvenida/despedida: oleadas de stickers e interruptores (v11.7.9, 2026-11-28)
 - **Sticker de despedida**: `!setsticker despedida` (respondiendo a un sticker) guarda la clave `sticker_despedida`, que ahora está en `PORTADAS_VALIDAS`. Sin argumento, `!setsticker` sigue guardando el de bienvenida.
-- **Interruptores por grupo**: `!bienvenida sticker on/off` y `!despedida sticker on/off`. Se guardan en la tabla `stickers_config` (sin fila = ACTIVO, igual que antes) y `!bienvenida ver` / `!despedida ver` muestran el estado. Apagar el sticker no apaga el mensaje.
+- **Interruptores por grupo**: `!bienvenida sticker on/off` y `!despedida sticker on/off`. Se guardan en la tabla `stickers_config` (sin fila = ACTIVO, igual que antes) y `!bienvenida ver` / `!despedida ver` muestran el estado. Apagar el sticker no apaga el mensaje. El de **despedida nace apagado** (antes no existía) y `!setsticker despedida` lo activa al guardarlo; el de bienvenida sigue naciendo activo para no cambiar el comportamiento de siempre.
 - **Anti-spam de oleadas**: si entran o salen **más de 5** personas casi juntas, cada una recibe su mensaje pero se manda **un solo sticker**. La decisión vive en `utils/oleada.js` (acumula 2,5 s por grupo, tope de 8 s si no para de entrar gente, umbral 5) y el envío en `utils/stickersBienvenida.js`, que respeta el interruptor y nunca rompe el evento de WhatsApp.
 - **Fix crítico**: el filtro `if (!msg.message) continue` estaba **antes** de los stubs 27/31/71 (y 28/32), así que los avisos de entrada/salida sin cuerpo nunca se procesaban. Ahora los stubs se atienden primero y el filtro quedó después; además la vía `groupParticipantAddMessage` pasó a usar el mismo dedupe (antes podía saludar dos veces al mismo).
 - **Dedupe**: ya no se marca a nadie antes de comprobar la config: con la bienvenida/despedida apagada no se quema la ventana de 10 minutos.
 - **Caché de portadas**: al guardar un sticker global se invalida el `null` cacheado de los grupos, así el sticker nuevo aplica sin reiniciar el bot.
+- **Socket vivo**: la oleada guardaba el `sock` del evento, así que si el bot reconectaba dentro de la ventana de 2,5 s el sticker se mandaba por el socket muerto y se perdía. El flush usa `activeSock` (el socket actual) y, si la DB falla justo ahí, manda el sticker igual (el saludo ya salió).
 - **Tests**: `scripts/test-bienvenida.js` (20 comprobaciones: oleadas de 1/3/5/6/20, apagado, fallo de red, comandos y `!setsticker despedida`) sumado a `npm test`.
 
 ### Baileys rc14 + estado de restricción 463 (v11.5.5, 2026-11-26)

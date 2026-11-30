@@ -82,9 +82,21 @@ module.exports = {
                 if (!r.ok) {
                     return sock.sendMessage(chatId, { text: `❌ No se pudo guardar: ${r.error || 'error'}` }, { quoted: msg });
                 }
+                // Guardar el sticker de despedida es una acción explícita del admin:
+                // se activa al instante (nace apagado para no sorprender a nadie).
+                let activado = false;
+                if (tipo === 'despedida' && isGroup && typeof db.setStickerActivo === 'function') {
+                    try {
+                        const act = await db.setStickerActivo('despedida', chatId, true);
+                        activado = act && act.ok !== false;
+                    } catch (_) { }
+                }
+                const extra = tipo === 'despedida'
+                    ? (activado ? '\n🔔 Sticker de despedida ACTIVADO.' : '\n🔔 Actívalo con *!despedida sticker on*.')
+                    : '';
                 return sock.sendMessage(chatId, {
                     text: isGroup
-                        ? `✅ Sticker de ${etiqueta} de ESTE GRUPO actualizado.\n💡 Los demás grupos conservan el suyo.\n🔔 Se activa/apaga con *!${etiqueta} sticker on/off*.`
+                        ? `✅ Sticker de ${etiqueta} de ESTE GRUPO actualizado.\n💡 Los demás grupos conservan el suyo.\n🔔 Se activa/apaga con *!${etiqueta} sticker on/off*.${extra}`
                         : `✅ Sticker de ${etiqueta} global actualizado.\n💡 Se usa en los grupos que no tienen uno propio.`
                 }, { quoted: msg });
             } catch (e) {

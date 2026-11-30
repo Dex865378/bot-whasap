@@ -115,6 +115,26 @@ async function testStickerSender() {
         assert.strictEqual(enviados.length, 0);
     });
 
+    await okAsync('la despedida nace APAGADA si no hay fila', async () => {
+        const { sock, enviados } = mkSock();
+        let defectoVisto = null;
+        const db = { stickerActivo: async (clave, chat, defecto) => { defectoVisto = defecto; return defecto; } };
+        const n = await enviarStickersSiActivo({ sock, db, groupId: 'g@g.us', clave: 'despedida', sticker: Buffer.from('X'), cantidad: 1, log });
+        assert.strictEqual(n, 0);
+        assert.strictEqual(enviados.length, 0);
+        assert.strictEqual(defectoVisto, false);
+    });
+
+    await okAsync('la bienvenida nace ACTIVA si no hay fila', async () => {
+        const { sock, enviados } = mkSock();
+        let defectoVisto = null;
+        const db = { stickerActivo: async (clave, chat, defecto) => { defectoVisto = defecto; return defecto; } };
+        const n = await enviarStickersSiActivo({ sock, db, groupId: 'g@g.us', clave: 'bienvenida', sticker: Buffer.from('X'), cantidad: 1, log });
+        assert.strictEqual(n, 1);
+        assert.strictEqual(enviados.length, 1);
+        assert.strictEqual(defectoVisto, true);
+    });
+
     await okAsync('encendido: manda la cantidad pedida', async () => {
         const { sock, enviados } = mkSock();
         const n = await enviarStickersSiActivo({ sock, db: { stickerActivo: async () => true }, groupId: 'g@g.us', clave: 'bienvenida', sticker: Buffer.from('X'), cantidad: 3, log });
@@ -191,13 +211,45 @@ async function testComandos() {
         assert.match(textoDe(enviados[0]), /Sticker: \*ACTIVO\*/);
     });
 
-    await okAsync('!setsticker despedida guarda sticker_despedida', async () => {
+    await okAsync('!setsticker despedida guarda sticker_despedida y lo activa', async () => {
         const db = dbComandos();
         const { sock, enviados } = mockSock();
         const msg = { key: {}, message: { stickerMessage: { mimetype: 'image/webp' } } };
         await portadas.execute(sock, 'g@g.us', msg, ['despedida'], extrasComando(db, '!setsticker'));
-        assert.deepStrictEqual(db.calls, [{ clave: 'sticker_despedida' }]);
+        assert.deepStrictEqual(db.calls, [
+            { clave: 'sticker_despedida' },
+            { clave: 'despedida', chatId: 'g@g.us', activo: true }
+        ]);
         assert.match(textoDe(enviados[0]), /despedida/);
+        assert.match(textoDe(enviados[0]), /ACTIVADO/);
+    });
+
+    await okAsync('!despedida ver nace DESACTIVADO (default false)', async () => {
+        const db = dbComandos();
+        let defectoVisto = null;
+        db.stickerActivo = async (clave, chat, defecto) => { defectoVisto = defecto; return defecto; };
+        const { sock, enviados } = mockSock();
+        await settings.execute(sock, 'g@g.us', { key: {} }, ['ver'], extrasComando(db, '!despedida'));
+        assert.match(textoDe(enviados[0]), /Sticker: \*DESACTIVADO\*/);
+        assert.strictEqual(defectoVisto, false);
+    });
+
+    await okAsync('!bienvenida ver nace ACTIVO (default true)', async () => {
+        const db = dbComandos();
+        let defectoVisto = null;
+        db.stickerActivo = async (clave, chat, defecto) => { defectoVisto = defecto; return defecto; };
+        const { sock, enviados } = mockSock();
+        await settings.execute(sock, 'g@g.us', { key: {} }, ['ver'], extrasComando(db, '!bienvenida'));
+        assert.match(textoDe(enviados[0]), /Sticker: \*ACTIVO\*/);
+        assert.strictEqual(defectoVisto, true);
+    });
+
+    await okAsync('!setsticker bienvenida no toca el interruptor', async () => {
+        const db = dbComandos();
+        const { sock } = mockSock();
+        const msg = { key: {}, message: { stickerMessage: { mimetype: 'image/webp' } } };
+        await portadas.execute(sock, 'g@g.us', msg, ['bienvenida'], extrasComando(db, '!setsticker'));
+        assert.deepStrictEqual(db.calls, [{ clave: 'sticker_bienvenida' }]);
     });
 
     await okAsync('!setsticker sin argumento sigue siendo bienvenida', async () => {

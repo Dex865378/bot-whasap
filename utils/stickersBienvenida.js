@@ -18,11 +18,13 @@ async function enviarStickersSiActivo({
     const n = Math.max(0, Math.floor(Number(cantidad) || 0));
     if (n === 0) return 0;
 
-    let activo = true;
+    // La bienvenida nace ACTIVA (es el comportamiento de siempre); la despedida
+    // nace APAGADA porque antes no mandaba sticker y nadie lo pidió.
+    let activo = clave !== 'despedida';
     try {
-        if (db && typeof db.stickerActivo === 'function') activo = await db.stickerActivo(clave, groupId);
+        if (db && typeof db.stickerActivo === 'function') activo = await db.stickerActivo(clave, groupId, activo);
     } catch (_) {
-        activo = true; // ante la duda, mantener el comportamiento de siempre
+        // ante la duda, mantener el default de cada clave
     }
     if (!activo) {
         if (log && typeof log.log === 'function') {

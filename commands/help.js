@@ -648,7 +648,7 @@ const helpData = {
         cooldown: 'Ninguno (solo admins)'
     },
     '!despedida': {
-        desc: 'Mensaje (y sticker opcional) cuando alguien sale del grupo. Si salen más de 5 de golpe, un solo sticker. El bot no necesita ser admin.',
+        desc: 'Mensaje (y sticker opcional) cuando alguien sale del grupo. El sticker de despedida nace APAGADO: se activa con !despedida sticker on. Si salen más de 5 de golpe, un solo sticker. El bot no necesita ser admin.',
         usage: '!despedida [on|off|ver|test|sticker on/off]\n!setdespedida <mensaje>',
         ejemplo: '!despedida on\n!despedida sticker off\n!setdespedida Adiós {usuario}!\n!despedida test',
         args: 'Estado o mensaje (opcional)',
@@ -662,7 +662,7 @@ const helpData = {
         cooldown: 'Ninguno (solo admins)'
     },
     '!setsticker': {
-        desc: 'Cambia el sticker de bienvenida o de despedida: responde a un sticker con este comando y el bot lo usará. Por grupo o global si lo pone el dueño por privado. Solo admins.',
+        desc: 'Cambia el sticker de bienvenida o de despedida: responde a un sticker con este comando y el bot lo usará. Guardar el de despedida lo activa. Por grupo o global si lo pone el dueño por privado. Solo admins.',
         usage: '!setsticker (bienvenida)\n!setsticker despedida (respondiendo a un sticker)',
         ejemplo: '!setsticker\n!setsticker despedida',
         args: 'Sticker respondido',

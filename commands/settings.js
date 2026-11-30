@@ -145,7 +145,7 @@ module.exports = {
             } else if (mode === 'ver') {
                 const conf = await db.tieneBienvenida(chatId);
                 if (!conf.activa) return sock.sendMessage(chatId, { text: 'Bienvenidas *desactivadas* en este grupo.\nUso: *!bienvenida on*' }, { quoted: msg });
-                const stickerOn = typeof db.stickerActivo === 'function' ? await db.stickerActivo('bienvenida', chatId) : true;
+                const stickerOn = typeof db.stickerActivo === 'function' ? await db.stickerActivo('bienvenida', chatId, true) : true;
                 return sock.sendMessage(chatId, { text: `👋 *Mensaje actual:*\n\n${conf.mensaje || '_(por defecto)_'}\n\n🎟️ Sticker: *${stickerOn ? 'ACTIVO' : 'DESACTIVADO'}*\nUso: *!bienvenida sticker on/off*` }, { quoted: msg });
             } else if (mode === 'test') {
                 // Prueba manual sin esperar que entre alguien. Si se menciona a
@@ -205,8 +205,8 @@ module.exports = {
             } else if (mode === 'ver') {
                 const conf = await db.tieneDespedida(chatId);
                 if (!conf.activa) return sock.sendMessage(chatId, { text: 'Despedidas *desactivadas* en este grupo.\nUso: *!despedida on*' }, { quoted: msg });
-                const stickerOn = typeof db.stickerActivo === 'function' ? await db.stickerActivo('despedida', chatId) : true;
-                return sock.sendMessage(chatId, { text: `👋 *Mensaje actual:*\n\n${conf.mensaje || '_(por defecto)_'}\n\n🎟️ Sticker: *${stickerOn ? 'ACTIVO' : 'DESACTIVADO'}*\nUso: *!despedida sticker on/off*\n💡 Fijá el sticker con *!setsticker despedida*` }, { quoted: msg });
+                const stickerOn = typeof db.stickerActivo === 'function' ? await db.stickerActivo('despedida', chatId, false) : false;
+                return sock.sendMessage(chatId, { text: `👋 *Mensaje actual:*\n\n${conf.mensaje || '_(por defecto)_'}\n\n🎟️ Sticker: *${stickerOn ? 'ACTIVO' : 'DESACTIVADO'}*\nUso: *!despedida sticker on/off*\n💡 Fijá el sticker con *!setsticker despedida* (nace apagado)` }, { quoted: msg });
             } else if (mode === 'test') {
                 const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
                 const targets = mentioned.length > 0 ? mentioned : [sender];
