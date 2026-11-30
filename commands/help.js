@@ -641,14 +641,14 @@ const helpData = {
         cooldown: 'Ninguno (solo admins)'
     },
     '!bienvenida': {
-        desc: 'Gestiona mensajes de bienvenida (el bot no necesita ser admin para saludar). Si entran más de 5 personas de golpe, se manda el mensaje a cada una pero un solo sticker.',
+        desc: 'Gestiona mensajes de bienvenida (el bot no necesita ser admin para saludar). El mensaje por defecto es dinámico: saludo según la hora, nombre del grupo en letras elegantes y frase al azar; !setbienvenida lo reemplaza. Si entran más de 5 personas de golpe, mensaje a cada una y un solo sticker.',
         usage: '!bienvenida [on|off|ver|test|sticker on/off]\n!setbienvenida <mensaje>',
         ejemplo: '!bienvenida on\n!bienvenida sticker off\n!setbienvenida ¡Bienvenido {usuario}!\n!bienvenida test',
         args: 'Estado o mensaje (opcional)',
         cooldown: 'Ninguno (solo admins)'
     },
     '!despedida': {
-        desc: 'Mensaje (y sticker opcional) cuando alguien sale del grupo. El sticker de despedida nace APAGADO: se activa con !despedida sticker on. Si salen más de 5 de golpe, un solo sticker. El bot no necesita ser admin.',
+        desc: 'Mensaje (y sticker opcional) cuando alguien sale del grupo. Por defecto es dinámico (forma tipo Team Anime: «¡Adiós! Se va de …») y !setdespedida lo reemplaza. El sticker de despedida nace APAGADO: se activa con !despedida sticker on. Si salen más de 5 de golpe, un solo sticker. El bot no necesita ser admin.',
         usage: '!despedida [on|off|ver|test|sticker on/off]\n!setdespedida <mensaje>',
         ejemplo: '!despedida on\n!despedida sticker off\n!setdespedida Adiós {usuario}!\n!despedida test',
         args: 'Estado o mensaje (opcional)',

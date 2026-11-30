@@ -4,8 +4,7 @@
 const path = require('path');
 const fs = require('fs');
 
-const HEADER_BIENVENIDA = '╭━━━━━━━━━━━━━━━━━━━━━━╮\n  ✦ UN NUEVO OTAKU SE UNE ✦\n╰━━━━━━━━━━━━━━━━━━━━━━╯';
-const HEADER_DESPEDIDA = '╭━━━━━━━━━━━━━━━━━━━━━━━╮\n  ✦ QUE LA FUERZA TE ACOMPAÑE ✦\n╰━━━━━━━━━━━━━━━━━━━━━━━╯';
+const { construirBienvenida, construirDespedida } = require('../utils/bienvenidaMensajes');
 
 async function refreshGroupCache(db, botState, chatId) {
     const active = await db.estaGrupoActivo(chatId);
@@ -146,7 +145,7 @@ module.exports = {
                 const conf = await db.tieneBienvenida(chatId);
                 if (!conf.activa) return sock.sendMessage(chatId, { text: 'Bienvenidas *desactivadas* en este grupo.\nUso: *!bienvenida on*' }, { quoted: msg });
                 const stickerOn = typeof db.stickerActivo === 'function' ? await db.stickerActivo('bienvenida', chatId, true) : true;
-                return sock.sendMessage(chatId, { text: `👋 *Mensaje actual:*\n\n${conf.mensaje || '_(por defecto)_'}\n\n🎟️ Sticker: *${stickerOn ? 'ACTIVO' : 'DESACTIVADO'}*\nUso: *!bienvenida sticker on/off*` }, { quoted: msg });
+                return sock.sendMessage(chatId, { text: `👋 *Mensaje actual:*\n\n${conf.mensaje || '_(estilo dinámico: saludo por hora, nombre del grupo y frase al azar)_'}\n\n🎟️ Sticker: *${stickerOn ? 'ACTIVO' : 'DESACTIVADO'}*\nUso: *!bienvenida sticker on/off*` }, { quoted: msg });
             } else if (mode === 'test') {
                 // Prueba manual sin esperar que entre alguien. Si se menciona a
                 // usuarios, se les saluda a ellos; si no, al que pide la prueba.
@@ -154,11 +153,14 @@ module.exports = {
                 const targets = mentioned.length > 0 ? mentioned : [sender];
                 const conf = await db.tieneBienvenida(chatId);
                 if (!conf.activa) return sock.sendMessage(chatId, { text: 'Bienvenidas *desactivadas* en este grupo.\nUso: *!bienvenida on*' }, { quoted: msg });
+                const meta = typeof sock.groupMetadata === 'function' ? await sock.groupMetadata(chatId).catch(() => null) : null;
                 for (const t of targets) {
                     const nombre = (t || '').split('@')[0];
-                    let preview = conf.mensaje || `¡Hola @${nombre}! 🎉\nBienvenid@ al grupo.`;
-                    preview = preview.replace(/{usuario}/gi, `@${nombre}`).replace(/{user}/gi, `@${nombre}`);
-                    await sock.sendMessage(chatId, { text: `🧪 *Prueba de bienvenida:*\n\n${HEADER_BIENVENIDA}\n\n${preview}`, mentions: [t] });
+                    const custom = conf.mensaje
+                        ? conf.mensaje.replace(/{usuario}/gi, `@${nombre}`).replace(/{user}/gi, `@${nombre}`)
+                        : null;
+                    const preview = construirBienvenida({ nombre, grupo: meta && meta.subject, custom });
+                    await sock.sendMessage(chatId, { text: `🧪 *Prueba de bienvenida:*\n\n${preview}`, mentions: [t] });
                 }
                 return;
             }
@@ -206,17 +208,20 @@ module.exports = {
                 const conf = await db.tieneDespedida(chatId);
                 if (!conf.activa) return sock.sendMessage(chatId, { text: 'Despedidas *desactivadas* en este grupo.\nUso: *!despedida on*' }, { quoted: msg });
                 const stickerOn = typeof db.stickerActivo === 'function' ? await db.stickerActivo('despedida', chatId, false) : false;
-                return sock.sendMessage(chatId, { text: `👋 *Mensaje actual:*\n\n${conf.mensaje || '_(por defecto)_'}\n\n🎟️ Sticker: *${stickerOn ? 'ACTIVO' : 'DESACTIVADO'}*\nUso: *!despedida sticker on/off*\n💡 Fijá el sticker con *!setsticker despedida* (nace apagado)` }, { quoted: msg });
+                return sock.sendMessage(chatId, { text: `👋 *Mensaje actual:*\n\n${conf.mensaje || '_(estilo dinámico: nombre del grupo y frase al azar)_'}\n\n🎟️ Sticker: *${stickerOn ? 'ACTIVO' : 'DESACTIVADO'}*\nUso: *!despedida sticker on/off*\n💡 Fijá el sticker con *!setsticker despedida* (nace apagado)` }, { quoted: msg });
             } else if (mode === 'test') {
                 const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
                 const targets = mentioned.length > 0 ? mentioned : [sender];
                 const conf = await db.tieneDespedida(chatId);
                 if (!conf.activa) return sock.sendMessage(chatId, { text: 'Despedidas *desactivadas* en este grupo.\nUso: *!despedida on*' }, { quoted: msg });
+                const meta = typeof sock.groupMetadata === 'function' ? await sock.groupMetadata(chatId).catch(() => null) : null;
                 for (const t of targets) {
                     const nombre = (t || '').split('@')[0];
-                    let preview = conf.mensaje || `Adiós @${nombre} 👋\nSe salió del grupo.`;
-                    preview = preview.replace(/{usuario}/gi, `@${nombre}`).replace(/{user}/gi, `@${nombre}`);
-                    await sock.sendMessage(chatId, { text: `🧪 *Prueba de despedida:*\n\n${HEADER_DESPEDIDA}\n\n${preview}`, mentions: [t] });
+                    const custom = conf.mensaje
+                        ? conf.mensaje.replace(/{usuario}/gi, `@${nombre}`).replace(/{user}/gi, `@${nombre}`)
+                        : null;
+                    const preview = construirDespedida({ nombre, grupo: meta && meta.subject, custom });
+                    await sock.sendMessage(chatId, { text: `🧪 *Prueba de despedida:*\n\n${preview}`, mentions: [t] });
                 }
                 return;
             }

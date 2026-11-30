@@ -36,6 +36,7 @@ const { limpiarTextoDeComando } = require('./utils/texto');
 const { textoAvisoSticker, textoAvisoGrupo, enviarAvisoInmediato } = require('./utils/avisoSticker');
 const { crearAcumuladorOleadas } = require('./utils/oleada');
 const { enviarStickersSiActivo } = require('./utils/stickersBienvenida');
+const { construirBienvenida, construirDespedida } = require('./utils/bienvenidaMensajes');
 const handler = require('./commandHandler');
 const { handleGameResponse } = require('./gameResponder');
 const { handleMangaSession } = require('./mangaResponder');
@@ -580,8 +581,6 @@ function getBienvenidaAssets() {
     } catch (e) { _bienvenidaCache = { img: null, stk: null }; }
     return _bienvenidaCache;
 }
-const HEADER_BIENVENIDA = 'Nuevo miembro';
-const HEADER_DESPEDIDA = 'Miembro salió';
 // Usada por: group-participants.update (admin) y mensajes de sistema (sin admin)
 // Rápida: config + portada se piden EN PARALELO (antes eran 2 viajes
 // secuenciales a Turso) y el sticker sale sin bloquear (fire-and-forget).
@@ -597,37 +596,37 @@ async function enviarBienvenida(sock, groupId, participantJid) {
         }
         
         const nombre = participantJid.split('@')[0];
-        
-        let defaultMsg = `¡Hola @${nombre}!\nEscribe *!menu* para ver los comandos.`;
-        let customMsg = conf.mensaje || defaultMsg;
-        
-        // Reemplazar variables
-        customMsg = customMsg.replace(/{usuario}/gi, `@${nombre}`).replace(/{user}/gi, `@${nombre}`);
-        
-        // Agregar mención si no existe
-        if (!customMsg.includes(`@${nombre}`)) {
-            customMsg = `¡Hola @${nombre}!\n\n` + customMsg;
+
+        // Saludo dinámico: cambia el saludo según la hora, el adorno y la frase;
+        // el nombre del grupo va en letras elegantes. La metadata está cacheada
+        // 30 min y, si falla, se manda el saludo sin nombre de grupo.
+        const meta = await obtenerGroupMetadataCached(sock, groupId).catch(() => null);
+        let customMsg = null;
+        if (conf.mensaje) {
+            customMsg = conf.mensaje
+                .replace(/{usuario}/gi, `@${nombre}`)
+                .replace(/{user}/gi, `@${nombre}`);
         }
-        
+        const texto = construirBienvenida({ nombre, grupo: meta && meta.subject, custom: customMsg });
+
         // Enviar imagen de bienvenida: portada configurada con !setportada
         // (cacheada en RAM) o la imagen por defecto. Imagen + texto en UN mensaje.
         let bienvenidaImg = portadaDb;
         if (!bienvenidaImg) bienvenidaImg = getBienvenidaAssets().img;
         if (bienvenidaImg) {
             try {
-                const captionFinal = `${HEADER_BIENVENIDA}\n\n${customMsg}`;
                 await sock.sendMessage(groupId, {
                     image: bienvenidaImg,
-                    caption: captionFinal,
+                    caption: texto,
                     mentions: [participantJid]
                 });
                 console.log(`📸 Bienvenida enviada a ${nombre}`);
             } catch (eImg) {
                 console.error(`❌ Error imagen bienvenida:`, eImg.message);
-                await sock.sendMessage(groupId, { text: `${HEADER_BIENVENIDA}\n\n${customMsg}`, mentions: [participantJid] });
+                await sock.sendMessage(groupId, { text: texto, mentions: [participantJid] });
             }
         } else {
-            await sock.sendMessage(groupId, { text: `${HEADER_BIENVENIDA}\n\n${customMsg}`, mentions: [participantJid] });
+            await sock.sendMessage(groupId, { text: texto, mentions: [participantJid] });
         }
     } catch (e) {
         console.error('❌ Error en enviarBienvenida:', e.message);
@@ -709,22 +708,27 @@ async function enviarDespedida(sock, groupId, participantJid) {
             return;
         }
         const nombre = (participantJid || '').split('@')[0];
-        let customMsg = conf.mensaje || `Adiós @${nombre}.\nSalió del grupo.`;
-        customMsg = customMsg.replace(/{usuario}/gi, `@${nombre}`).replace(/{user}/gi, `@${nombre}`);
-        if (!customMsg.includes(`@${nombre}`)) customMsg = `Adiós @${nombre}.\n\n` + customMsg;
+        const meta = await obtenerGroupMetadataCached(sock, groupId).catch(() => null);
+        let customMsg = null;
+        if (conf.mensaje) {
+            customMsg = conf.mensaje
+                .replace(/{usuario}/gi, `@${nombre}`)
+                .replace(/{user}/gi, `@${nombre}`);
+        }
+        const texto = construirDespedida({ nombre, grupo: meta && meta.subject, custom: customMsg });
 
         let img = portadaDb;
         if (!img) img = getBienvenidaAssets().img;
         if (img) {
             try {
-                await sock.sendMessage(groupId, { image: img, caption: `${HEADER_DESPEDIDA}\n\n${customMsg}`, mentions: [participantJid] });
+                await sock.sendMessage(groupId, { image: img, caption: texto, mentions: [participantJid] });
                 console.log(`👋 Despedida enviada a ${nombre}`);
                 return;
             } catch (eImg) {
                 console.error(`❌ Error imagen despedida:`, eImg.message);
             }
         }
-        await sock.sendMessage(groupId, { text: `${HEADER_DESPEDIDA}\n\n${customMsg}`, mentions: [participantJid] });
+        await sock.sendMessage(groupId, { text: texto, mentions: [participantJid] });
     } catch (e) {
         console.error('❌ Error en enviarDespedida:', e.message);
     }

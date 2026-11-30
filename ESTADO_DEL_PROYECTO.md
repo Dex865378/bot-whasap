@@ -303,6 +303,15 @@ Plan completo en `PLAN_RENDIMIENTO_RENDER.md`. Resumen de lo aplicado:
 
 
 
+### Bienvenida y despedida dinámicas estilo "Team Anime" (v11.8.0, 2026-11-29)
+- **Formato nuevo** (bienvenida): ``❀ ¡*Buenos días*! Llegó a ✩‧₊˚𝑫𝒊𝒌𝒚 𝑭𝒂𝒏𝒔 ‧͙ ๋࣭❤️࣪˖`` + ``» @549…`` + ``•(=^●ω●^=)• {frase}`` + pie con *!menu*. La despedida usa la misma estructura: ``❀ ¡*Adiós*! Se va de …`` y ``> ✐ Si vuelves, aquí te esperamos.``
+- **Dinamismo real**: el saludo cambia según la hora (madrugada/mañana/tarde/noche), el adorno inicial y la frase se eligen al azar (5 frases por tipo), y el nombre del grupo va en negrita cursiva matemática (`letrasElegantes`); acentos, emojis y símbolos se dejan intactos.
+- **Cada evento usa el nombre real del grupo** (`obtenerGroupMetadataCached`, caché 30 min, timeout 8 s); si la metadata falla, el saludo sale igual sin nombre de grupo, nunca se corta.
+- **Mensajes propios**: `!setbienvenida` / `!setdespedida` siguen funcionando y reemplazan solo el cuerpo (se les agrega encabezado y pie); si el texto propio ya menciona *!menu* no se duplica el recordatorio.
+- **`!bienvenida test` y `!despedida test`** ahora muestran exactamente el mismo formato que el mensaje real (antes usaban un encabezado distinto que solo existía en la prueba).
+- **Archivos**: `utils/bienvenidaMensajes.js` (puro, inyectable `ahora`/`rnd`) y `utils/bienvenidaMensajes` requiere en `index.js` y `commands/settings.js`.
+- **Tests**: 11 comprobaciones nuevas (letras elegantes con acentos/emojis, saludos por hora, grupo presente/ausente, mensaje propio, no duplicar *!menu*, frase al azar, prueba de comandos) hasta **38** en `scripts/test-bienvenida.js`.
+
 ### Bienvenida/despedida: oleadas de stickers e interruptores (v11.7.9, 2026-11-28)
 - **Sticker de despedida**: `!setsticker despedida` (respondiendo a un sticker) guarda la clave `sticker_despedida`, que ahora está en `PORTADAS_VALIDAS`. Sin argumento, `!setsticker` sigue guardando el de bienvenida.
 - **Interruptores por grupo**: `!bienvenida sticker on/off` y `!despedida sticker on/off`. Se guardan en la tabla `stickers_config` (sin fila = ACTIVO, igual que antes) y `!bienvenida ver` / `!despedida ver` muestran el estado. Apagar el sticker no apaga el mensaje. El de **despedida nace apagado** (antes no existía) y `!setsticker despedida` lo activa al guardarlo; el de bienvenida sigue naciendo activo para no cambiar el comportamiento de siempre.

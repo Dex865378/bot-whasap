@@ -9,6 +9,12 @@ const { enviarStickersSiActivo } = require('../utils/stickersBienvenida');
 const settings = require('../commands/settings');
 const portadas = require('../commands/portadas');
 const { PORTADAS_VALIDAS, STICKERS_VALIDOS } = require('../database');
+const {
+    letrasElegantes,
+    saludoPorHora,
+    construirBienvenida,
+    construirDespedida
+} = require('../utils/bienvenidaMensajes');
 
 let pasadas = 0;
 function ok(nombre, fn) {
@@ -48,6 +54,70 @@ ok('umbral configurable', () => assert.strictEqual(stickersDeOleada(3, 2), 1));
 
 ok('la DB acepta la clave sticker_despedida', () => assert.ok(PORTADAS_VALIDAS.includes('sticker_despedida')));
 ok('las claves del interruptor son bienvenida y despedida', () => assert.deepStrictEqual(STICKERS_VALIDOS, ['bienvenida', 'despedida']));
+
+// --- 1b. Mensajes dinámicos de bienvenida/despedida ---
+ok('letras elegantes para el nombre del grupo', () => {
+    assert.strictEqual(letrasElegantes('Team Anime 3'), '𝑻𝒆𝒂𝒎 𝑨𝒏𝒊𝒎𝒆 𝟑');
+});
+
+ok('letras elegantes respeta acentos y emojis', () => {
+    const salida = letrasElegantes('Ñandú ✨');
+    assert.ok(salida.includes('Ñ'));
+    assert.ok(salida.includes('ú'));
+    assert.ok(salida.includes('✨'));
+});
+
+ok('saludo según la hora', () => {
+    assert.strictEqual(saludoPorHora(3), 'Buena madrugada');
+    assert.strictEqual(saludoPorHora(9), 'Buenos días');
+    assert.strictEqual(saludoPorHora(15), 'Buenas tardes');
+    assert.strictEqual(saludoPorHora(21), 'Buenas noches');
+});
+
+const MEDIODIA = new Date(2026, 0, 1, 10, 0, 0).getTime();
+
+ok('bienvenida dinámica con grupo, mención y frase', () => {
+    const texto = construirBienvenida({ nombre: '5491122334455', grupo: 'Diky Fans', ahora: MEDIODIA, rnd: () => 0 });
+    assert.ok(texto.includes('Buenos días'), texto);
+    assert.ok(texto.includes('Llegó a'), texto);
+    assert.ok(texto.includes('𝑫𝒊𝒌𝒚 𝑭𝒂𝒏𝒔'), texto);
+    assert.ok(texto.includes('» @5491122334455'), texto);
+    assert.ok(texto.includes('¡Pásala genial'), texto);
+    assert.ok(texto.includes('*!menu*'), texto);
+});
+
+ok('bienvenida sin nombre de grupo no rompe', () => {
+    const texto = construirBienvenida({ nombre: '123', rnd: () => 0 });
+    assert.ok(texto.includes('Llegó alguien nuevo'), texto);
+    assert.ok(!texto.includes('undefined'), texto);
+});
+
+ok('bienvenida con mensaje propio respeta el texto', () => {
+    const texto = construirBienvenida({ nombre: '123', grupo: 'G', custom: 'Lean las reglas, gracias.', rnd: () => 0 });
+    assert.ok(texto.includes('Lean las reglas, gracias.'), texto);
+    assert.ok(!texto.includes('¡Pásala genial'), texto);
+});
+
+ok('si el mensaje propio ya tiene !menu no lo repite', () => {
+    const texto = construirBienvenida({ nombre: '123', grupo: 'G', custom: 'Usá !menu para todo.', rnd: () => 0 });
+    assert.strictEqual((texto.match(/!menu/gi) || []).length, 1, texto);
+});
+
+ok('despedida dinámica tipo Team Anime', () => {
+    const texto = construirDespedida({ nombre: '5491122334455', grupo: 'Diky Fans', rnd: () => 0 });
+    assert.ok(texto.includes('¡*Adiós*!'), texto);
+    assert.ok(texto.includes('Se va de'), texto);
+    assert.ok(texto.includes('𝑫𝒊𝒌𝒚 𝑭𝒂𝒏𝒔'), texto);
+    assert.ok(texto.includes('» @5491122334455'), texto);
+    assert.ok(texto.includes('¡Esperamos que vuelvas pronto!'), texto);
+    assert.ok(texto.includes('aquí te esperamos'), texto);
+});
+
+ok('la frase cambia según el azar', () => {
+    const a = construirDespedida({ nombre: '1', grupo: 'G', rnd: () => 0 });
+    const b = construirDespedida({ nombre: '1', grupo: 'G', rnd: () => 0.99 });
+    assert.notStrictEqual(a, b);
+});
 
 // --- 2. Acumulador con timers falsos ---
 function armarAcumulador() {
@@ -209,6 +279,26 @@ async function testComandos() {
         const { sock, enviados } = mockSock();
         await settings.execute(sock, 'g@g.us', { key: {} }, ['ver'], extrasComando(db, '!bienvenida'));
         assert.match(textoDe(enviados[0]), /Sticker: \*ACTIVO\*/);
+    });
+
+    await okAsync('!bienvenida test muestra el estilo dinámico', async () => {
+        const db = dbComandos();
+        const { sock, enviados } = mockSock();
+        await settings.execute(sock, 'g@g.us', { key: {} }, ['test'], extrasComando(db, '!bienvenida'));
+        const texto = textoDe(enviados[0]);
+        assert.match(texto, /Prueba de bienvenida/);
+        assert.match(texto, /Llegó a/);
+        assert.match(texto, /» @admin/);
+    });
+
+    await okAsync('!despedida test muestra el estilo dinámico', async () => {
+        const db = dbComandos();
+        const { sock, enviados } = mockSock();
+        await settings.execute(sock, 'g@g.us', { key: {} }, ['test'], extrasComando(db, '!despedida'));
+        const texto = textoDe(enviados[0]);
+        assert.match(texto, /Prueba de despedida/);
+        assert.match(texto, /Se va de|Se va alguien/);
+        assert.match(texto, /» @admin/);
     });
 
     await okAsync('!setsticker despedida guarda sticker_despedida y lo activa', async () => {
