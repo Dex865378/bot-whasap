@@ -43,6 +43,7 @@ async function crearTablas() {
         `CREATE TABLE IF NOT EXISTS grupos_despedida (chat_id TEXT PRIMARY KEY, mensaje TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP)`,
         `CREATE TABLE IF NOT EXISTS portadas (clave TEXT PRIMARY KEY, imagen BLOB, mime TEXT DEFAULT 'image/jpeg', updated_at BIGINT)`,
         `CREATE TABLE IF NOT EXISTS portadas_grupo (chat_id TEXT NOT NULL, clave TEXT NOT NULL, imagen BLOB, mime TEXT DEFAULT 'image/jpeg', updated_at BIGINT, PRIMARY KEY (chat_id, clave))`,
+        `CREATE TABLE IF NOT EXISTS stickers_config (chat_id TEXT NOT NULL, clave TEXT NOT NULL, activo INTEGER NOT NULL DEFAULT 1, PRIMARY KEY (chat_id, clave))`,
         `CREATE TABLE IF NOT EXISTS premios_log (user_id TEXT NOT NULL, ts BIGINT NOT NULL)`,
         `CREATE TABLE IF NOT EXISTS antifarma_off (chat_id TEXT PRIMARY KEY, desactivado_por TEXT, updated_at BIGINT)`,
         `CREATE TABLE IF NOT EXISTS warns (chat_id TEXT NOT NULL, user_id TEXT NOT NULL, count INTEGER DEFAULT 0, updated_at BIGINT, PRIMARY KEY (chat_id, user_id))`,
@@ -903,7 +904,7 @@ async function setMensajeDespedida(chatId, mensaje) {
 // La tabla global `portadas` queda como imagen por defecto para los grupos
 // que aún no ponen la suya. Caché RAM por (chat, clave).
 const portadaCache = new Map(); // `${chatId||'global'}::${clave}` -> Buffer|null
-const PORTADAS_VALIDAS = ['menu', 'bienvenida', 'despedida', 'sticker_bienvenida'];
+const PORTADAS_VALIDAS = ['menu', 'bienvenida', 'despedida', 'sticker_bienvenida', 'sticker_despedida'];
 
 function portadaCacheKey(clave, chatId) { return `${chatId || 'global'}::${clave}`; }
 
@@ -943,11 +944,14 @@ async function setPortada(clave, buffer, chatId) {
                 args: [chatId, clave, buffer, 'image/jpeg', Date.now(), buffer, 'image/jpeg', Date.now()]
             });
         } else {
-            // Sin grupo: imagen global por defecto
+            // Sin grupo: imagen global por defecto. Se invalida el `null` que
+            // quedó cacheado en los grupos que ya pidieron esta clave.
             await dbClient.execute({
                 sql: 'INSERT INTO portadas (clave, imagen, mime, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(clave) DO UPDATE SET imagen = ?, mime = ?, updated_at = ?',
                 args: [clave, buffer, 'image/jpeg', Date.now(), buffer, 'image/jpeg', Date.now()]
             });
+            limpiarCachePortada(clave);
+            portadaCache.set(portadaCacheKey(clave, chatId), buffer);
         }
         return { ok: true, bytes: buffer.length };
     } catch (e) {
@@ -962,6 +966,43 @@ function limpiarCachePortada(clave, chatId) {
         else for (const k of [...portadaCache.keys()]) if (k.endsWith(`::${clave}`)) portadaCache.delete(k);
     }
     else portadaCache.clear();
+}
+
+// --- Interruptores de sticker (bienvenida / despedida) ---
+// Sin fila = ACTIVO. Así los grupos que ya mandaban sticker no cambian nada
+// hasta que un admin ejecute `!bienvenida sticker off` o `!despedida sticker off`.
+const STICKERS_VALIDOS = ['bienvenida', 'despedida'];
+
+async function stickerActivo(clave, chatId, defecto = true) {
+    if (!STICKERS_VALIDOS.includes(clave) || !chatId) return defecto;
+    try {
+        if (!connected) await init();
+        const rs = await dbClient.execute({
+            sql: 'SELECT activo FROM stickers_config WHERE chat_id = ? AND clave = ?',
+            args: [chatId, clave]
+        });
+        if (rs.rows.length === 0) return defecto;
+        return Number(rs.rows[0].activo) === 1;
+    } catch (e) {
+        return defecto; // fail-open: mejor mandar el sticker que romper el saludo
+    }
+}
+
+async function setStickerActivo(clave, chatId, activo) {
+    if (!STICKERS_VALIDOS.includes(clave)) return { ok: false, error: 'clave invalida' };
+    if (!chatId) return { ok: false, error: 'grupo invalido' };
+    try {
+        if (!connected) await init();
+        const valor = activo ? 1 : 0;
+        await dbClient.execute({
+            sql: 'INSERT INTO stickers_config (chat_id, clave, activo) VALUES (?, ?, ?) ON CONFLICT(chat_id, clave) DO UPDATE SET activo = ?',
+            args: [chatId, clave, valor, valor]
+        });
+        return { ok: true, activo: !!activo };
+    } catch (e) {
+        console.error('❌ [DB] Error setStickerActivo:', e.message);
+        return { ok: false, error: e.message };
+    }
 }
 
 // --- Anti-farma: tope de premios FIJOS por hora y por usuario ---
@@ -1725,6 +1766,7 @@ module.exports = {
     tieneBienvenida, activarBienvenida, desactivarBienvenida, setMensajeBienvenida,
     tieneDespedida, activarDespedida, desactivarDespedida, setMensajeDespedida,
     getPortada, setPortada, limpiarCachePortada, PORTADAS_VALIDAS,
+    stickerActivo, setStickerActivo, STICKERS_VALIDOS,
     obtenerUsuario, obtenerUsuariosBatch, actualizarUsuario, incrementarCampo, sumarMonedas, sumarXP, obtenerBalance, deducirMonedas, puedePremiar, premiarConLimite, NOTA_ANTIFARMA, antifarmaActivo, setAntifarma,
     registrarVictoriaDuelo, registrarDerrotaDuelo, registrarComando, actualizarRacha,
     registrarComandosBatch, actualizarRachasBatch,

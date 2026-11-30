@@ -303,6 +303,15 @@ Plan completo en `PLAN_RENDIMIENTO_RENDER.md`. Resumen de lo aplicado:
 
 
 
+### Bienvenida/despedida: oleadas de stickers e interruptores (v11.7.9, 2026-11-28)
+- **Sticker de despedida**: `!setsticker despedida` (respondiendo a un sticker) guarda la clave `sticker_despedida`, que ahora está en `PORTADAS_VALIDAS`. Sin argumento, `!setsticker` sigue guardando el de bienvenida.
+- **Interruptores por grupo**: `!bienvenida sticker on/off` y `!despedida sticker on/off`. Se guardan en la tabla `stickers_config` (sin fila = ACTIVO, igual que antes) y `!bienvenida ver` / `!despedida ver` muestran el estado. Apagar el sticker no apaga el mensaje.
+- **Anti-spam de oleadas**: si entran o salen **más de 5** personas casi juntas, cada una recibe su mensaje pero se manda **un solo sticker**. La decisión vive en `utils/oleada.js` (acumula 2,5 s por grupo, tope de 8 s si no para de entrar gente, umbral 5) y el envío en `utils/stickersBienvenida.js`, que respeta el interruptor y nunca rompe el evento de WhatsApp.
+- **Fix crítico**: el filtro `if (!msg.message) continue` estaba **antes** de los stubs 27/31/71 (y 28/32), así que los avisos de entrada/salida sin cuerpo nunca se procesaban. Ahora los stubs se atienden primero y el filtro quedó después; además la vía `groupParticipantAddMessage` pasó a usar el mismo dedupe (antes podía saludar dos veces al mismo).
+- **Dedupe**: ya no se marca a nadie antes de comprobar la config: con la bienvenida/despedida apagada no se quema la ventana de 10 minutos.
+- **Caché de portadas**: al guardar un sticker global se invalida el `null` cacheado de los grupos, así el sticker nuevo aplica sin reiniciar el bot.
+- **Tests**: `scripts/test-bienvenida.js` (20 comprobaciones: oleadas de 1/3/5/6/20, apagado, fallo de red, comandos y `!setsticker despedida`) sumado a `npm test`.
+
 ### Baileys rc14 + estado de restricción 463 (v11.5.5, 2026-11-26)
 - **Upgrade**: `@whiskeysockets/baileys` 7.0.0-rc.9 → 7.0.0-rc14 (la última en npm ese día). La API que usa el bot (`makeWASocket`, `prepareWAMessageMedia`, `getWAUploadToServer`, `proto`, `downloadMediaMessage`, `getMediaKeys`, `Browsers`) sigue existiendo; smoke, anti-ban y sticker-audio pasan.
 - **Por qué**: rc14 trae manejo nativo del **Trusted Contact token** y del **reachout timelock (error 463)**: pide/renueva el `tctoken`, lo adjunta en mensajes 1:1 y reemite el token cuando WhatsApp responde 463. rc9 solo guardaba el token que llegaba; nunca lo pedía.

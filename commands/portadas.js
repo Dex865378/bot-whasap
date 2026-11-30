@@ -57,14 +57,20 @@ module.exports = {
             return sock.sendMessage(chatId, { text: 'Solo admins.' }, { quoted: msg });
         }
 
-        // !setsticker (respondiendo a un sticker): guarda ese sticker como
-        // sticker de bienvenida. Se guarda TAL CUAL en webp (sin comprimir:
-        // recomprimir mataría la animación). Por grupo o global del dueño.
+        // !setsticker [bienvenida|despedida] (respondiendo a un sticker): guarda
+        // ese sticker para el saludo o la despedida. Se guarda TAL CUAL en webp
+        // (sin comprimir: recomprimir mataría la animación). Por grupo o global.
         if (start === '!setsticker') {
+            const tipo = (args[0] || 'bienvenida').toLowerCase();
+            if (tipo !== 'bienvenida' && tipo !== 'despedida') {
+                return sock.sendMessage(chatId, { text: 'Uso: *!setsticker* (sticker de bienvenida) o *!setsticker despedida*, respondiendo a un sticker.' }, { quoted: msg });
+            }
+            const clave = tipo === 'despedida' ? 'sticker_despedida' : 'sticker_bienvenida';
+            const etiqueta = tipo === 'despedida' ? 'despedida' : 'bienvenida';
             const quoted = msg.message?.extendedTextMessage?.contextInfo?.quotedMessage;
             const stk = msg.message?.stickerMessage || quoted?.stickerMessage;
             if (!stk) {
-                return sock.sendMessage(chatId, { text: '❌ Responde a un sticker con *!setsticker*.' }, { quoted: msg });
+                return sock.sendMessage(chatId, { text: `❌ Responde a un sticker con *!setsticker${tipo === 'despedida' ? ' despedida' : ''}*.` }, { quoted: msg });
             }
             try {
                 const buffer = await downloadMediaMessage(quoted?.stickerMessage ? { message: quoted } : msg, 'buffer', {});
@@ -72,15 +78,14 @@ module.exports = {
                     return sock.sendMessage(chatId, { text: '❌ No pude descargar ese sticker. Intenta con otro.' }, { quoted: msg });
                 }
                 const miChat = isGroup ? chatId : null;
-                const r = await db.setPortada('sticker_bienvenida', buffer, miChat);
+                const r = await db.setPortada(clave, buffer, miChat);
                 if (!r.ok) {
                     return sock.sendMessage(chatId, { text: `❌ No se pudo guardar: ${r.error || 'error'}` }, { quoted: msg });
                 }
-                await sock.sendMessage(chatId, { sticker: buffer });
                 return sock.sendMessage(chatId, {
                     text: isGroup
-                        ? `✅ Sticker de bienvenida de ESTE GRUPO actualizado.\n💡 Los demás grupos conservan el suyo.`
-                        : `✅ Sticker de bienvenida global actualizado.\n💡 Se usa en los grupos que no tienen uno propio.`
+                        ? `✅ Sticker de ${etiqueta} de ESTE GRUPO actualizado.\n💡 Los demás grupos conservan el suyo.\n🔔 Se activa/apaga con *!${etiqueta} sticker on/off*.`
+                        : `✅ Sticker de ${etiqueta} global actualizado.\n💡 Se usa en los grupos que no tienen uno propio.`
                 }, { quoted: msg });
             } catch (e) {
                 console.error('[SETSTICKER] Error:', e.message);

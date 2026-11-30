@@ -34,6 +34,8 @@ const { esError463, esActualizacion463, normalizarReachout } = require('./utils/
 const { crearPausaGlobal } = require('./utils/pausaGlobal');
 const { limpiarTextoDeComando } = require('./utils/texto');
 const { textoAvisoSticker, textoAvisoGrupo, enviarAvisoInmediato } = require('./utils/avisoSticker');
+const { crearAcumuladorOleadas } = require('./utils/oleada');
+const { enviarStickersSiActivo } = require('./utils/stickersBienvenida');
 const handler = require('./commandHandler');
 const { handleGameResponse } = require('./gameResponder');
 const { handleMangaSession } = require('./mangaResponder');
@@ -585,10 +587,9 @@ const HEADER_DESPEDIDA = 'Miembro salió';
 // secuenciales a Turso) y el sticker sale sin bloquear (fire-and-forget).
 async function enviarBienvenida(sock, groupId, participantJid) {
     try {
-        const [conf, portadaDb, stickerDb] = await Promise.all([
+        const [conf, portadaDb] = await Promise.all([
             db.tieneBienvenida(groupId),
-            db.getPortada('bienvenida', groupId).catch(() => null),
-            db.getPortada('sticker_bienvenida', groupId).catch(() => null)
+            db.getPortada('bienvenida', groupId).catch(() => null)
         ]);
         if (!conf.activa) {
             if (VERBOSE_LOGS) console.log(`[BIENVENIDA] omitida en ${groupId?.slice(-10)}: desactivada (usa !bienvenida on)`);
@@ -612,8 +613,6 @@ async function enviarBienvenida(sock, groupId, participantJid) {
         // (cacheada en RAM) o la imagen por defecto. Imagen + texto en UN mensaje.
         let bienvenidaImg = portadaDb;
         if (!bienvenidaImg) bienvenidaImg = getBienvenidaAssets().img;
-        let bienvenidaStk = stickerDb;
-        if (!bienvenidaStk) bienvenidaStk = getBienvenidaAssets().stk;
         if (bienvenidaImg) {
             try {
                 const captionFinal = `${HEADER_BIENVENIDA}\n\n${customMsg}`;
@@ -630,16 +629,58 @@ async function enviarBienvenida(sock, groupId, participantJid) {
         } else {
             await sock.sendMessage(groupId, { text: `${HEADER_BIENVENIDA}\n\n${customMsg}`, mentions: [participantJid] });
         }
-        
-        // Sticker de regalo SIN bloquear: sale en segundo plano mientras el
-        // bot ya quedó libre (antes esperaba 1.5s fijos aquí).
-        if (bienvenidaStk) {
-            sock.sendMessage(groupId, { sticker: bienvenidaStk }).catch(eStk => {
-                console.error(`❌ Error sticker bienvenida:`, eStk.message);
-            });
-        }
     } catch (e) {
         console.error('❌ Error en enviarBienvenida:', e.message);
+    }
+}
+
+// Sticker de bienvenida, ya decidido por la oleada (cantidad = cuántos mandar).
+// Se salta si la bienvenida está apagada o si el admin apagó el sticker.
+async function enviarStickerBienvenida(sock, groupId, cantidad = 1) {
+    try {
+        const conf = await db.tieneBienvenida(groupId).catch(() => ({ activa: false }));
+        if (!conf.activa) return 0;
+        const sticker = (await db.getPortada('sticker_bienvenida', groupId).catch(() => null)) || getBienvenidaAssets().stk;
+        return await enviarStickersSiActivo({ sock, db, groupId, clave: 'bienvenida', sticker, cantidad, etiqueta: 'bienvenida' });
+    } catch (e) {
+        console.error('❌ Error en enviarStickerBienvenida:', e.message);
+        return 0;
+    }
+}
+
+// Sticker de despedida: usa el que fijó el grupo con !setsticker despedida y,
+// si no hay, el sticker por defecto (el mismo archivo que la bienvenida).
+async function enviarStickerDespedida(sock, groupId, cantidad = 1) {
+    try {
+        const conf = await db.tieneDespedida(groupId).catch(() => ({ activa: false }));
+        if (!conf.activa) return 0;
+        const sticker = (await db.getPortada('sticker_despedida', groupId).catch(() => null)) || getBienvenidaAssets().stk;
+        return await enviarStickersSiActivo({ sock, db, groupId, clave: 'despedida', sticker, cantidad, etiqueta: 'despedida' });
+    } catch (e) {
+        console.error('❌ Error en enviarStickerDespedida:', e.message);
+        return 0;
+    }
+}
+
+// Oleadas por grupo: si entran/salen más de 5 personas casi juntas se manda el
+// mensaje a cada una pero UN SOLO sticker. Viven a nivel de módulo para no
+// reiniciarse con cada reconexión del socket.
+const oleadaBienvenidas = crearAcumuladorOleadas();
+const oleadaDespedidas = crearAcumuladorOleadas();
+
+function saludarEntradas(sock, groupId, jids) {
+    if (!jids || jids.length === 0) return;
+    Promise.allSettled(jids.map(p => enviarBienvenida(sock, groupId, p))).catch(() => {});
+    for (const p of jids) {
+        oleadaBienvenidas.agregar(groupId, p, (cantidad) => enviarStickerBienvenida(sock, groupId, cantidad));
+    }
+}
+
+function despedirSalidas(sock, groupId, jids) {
+    if (!jids || jids.length === 0) return;
+    Promise.allSettled(jids.map(p => enviarDespedida(sock, groupId, p))).catch(() => {});
+    for (const p of jids) {
+        oleadaDespedidas.agregar(groupId, p, (cantidad) => enviarStickerDespedida(sock, groupId, cantidad));
     }
 }
 
@@ -1677,6 +1718,21 @@ async function startBot() {
         return null;
     }
 
+    // Dedupe + interruptor en un solo lugar para las tres vías de entrada.
+    // Se consulta la config ANTES de marcar a nadie: si la bienvenida está
+    // apagada no se quema el dedupe de 10 minutos.
+    async function entradasNuevas(groupId, jids) {
+        const conf = await db.tieneBienvenida(groupId).catch(() => ({ activa: false }));
+        if (!conf.activa) return [];
+        return (jids || []).map(normWelcomeJid).filter(p => p && !yaSaludado(groupId, p));
+    }
+
+    async function salidasNuevas(groupId, jids) {
+        const conf = await db.tieneDespedida(groupId).catch(() => ({ activa: false }));
+        if (!conf.activa) return [];
+        return (jids || []).map(normWelcomeJid).filter(p => p && !yaDespedido(groupId, p));
+    }
+
     onceInterval('dedup-cleaner', () => {
         const ahora = Date.now();
         for (const [id, ts] of mensajesProcesadosIds.entries()) {
@@ -1695,11 +1751,9 @@ async function startBot() {
         const ahora = Math.floor(Date.now() / 1000);
 
         for (const msg of messages) {
-            if (!msg.message) continue;
-
             // IGNORAR mensajes extremadamente viejos (más de 5 minutos) para evitar lag
             const msgTime = msg.messageTimestamp;
-            if (ahora - msgTime > 300) continue;
+            if (msgTime && ahora - msgTime > 300) continue;
 
             // Detectar uniones al grupo por stub (funciona sin ser admin).
             // Estos avisos suelen venir SIN msg.message (solo stub), así que se
@@ -1712,10 +1766,9 @@ async function startBot() {
                     groupMetaCache.delete(remoteJidStub);
                     botState.adminCache.delete(remoteJidStub);
                     console.log(`👥 [STUB] Entrada de ${partes.length} usuario(s) a ${remoteJidStub}`);
-                    const pendientes = partes.filter(p => !yaSaludado(remoteJidStub, p));
-                    if (pendientes.length) Promise.allSettled(pendientes.map(p => enviarBienvenida(sock, remoteJidStub, p))).catch(() => {});
+                    const pendientes = await entradasNuevas(remoteJidStub, partes);
+                    saludarEntradas(sock, remoteJidStub, pendientes);
                 }
-                if (!msg.message) continue;
             }
 
             // Salidas del grupo por stub (28=REMOVE, 32=LEAVE).
@@ -1725,11 +1778,13 @@ async function startBot() {
                     groupMetaCache.delete(remoteJidStub);
                     botState.adminCache.delete(remoteJidStub);
                     console.log(`👋 [STUB] Salida de ${partes.length} usuario(s) de ${remoteJidStub}`);
-                    const salientes = partes.filter(p => !yaDespedido(remoteJidStub, p));
-                    if (salientes.length) Promise.allSettled(salientes.map(p => enviarDespedida(sock, remoteJidStub, p))).catch(() => {});
+                    const salientes = await salidasNuevas(remoteJidStub, partes);
+                    despedirSalidas(sock, remoteJidStub, salientes);
                 }
-                if (!msg.message) continue;
             }
+
+            // Sin cuerpo y sin stub de entrada/salida: no hay nada que procesar.
+            if (!msg.message) continue;
 
             // Detectar mensajes de sistema de unión al grupo (alternativa sin ser admin)
             const isGroupMsg = msg.key.remoteJid?.endsWith('@g.us');
@@ -1741,7 +1796,8 @@ async function startBot() {
                     const groupId = msg.key.remoteJid;
                     groupMetaCache.delete(groupId);
                     console.log(`👥 [SISTEMA] Detectada entrada de ${participants.length} usuario(s) a ${groupId}`);
-                    Promise.allSettled(participants.map(p => enviarBienvenida(sock, groupId, p))).catch(() => {});
+                    const nuevos = await entradasNuevas(groupId, participants);
+                    saludarEntradas(sock, groupId, nuevos);
                     continue; // No procesar como mensaje normal
                 }
             }
@@ -1854,13 +1910,13 @@ async function startBot() {
         }
         console.log(`👥 [ADMIN] Evento grupo: ${action} en ${id} para ${participants.length} usuarios`);
         if (action === 'add') {
-            const pendientes = participants.map(normWelcomeJid).filter(p => p && !yaSaludado(id, p));
-            await Promise.allSettled(pendientes.map(p => enviarBienvenida(sock, id, p)));
+            const pendientes = await entradasNuevas(id, participants);
+            saludarEntradas(sock, id, pendientes);
             return;
         }
         if (action === 'remove' || action === 'leave') {
-            const salientes = participants.map(normWelcomeJid).filter(p => p && !yaDespedido(id, p));
-            await Promise.allSettled(salientes.map(p => enviarDespedida(sock, id, p)));
+            const salientes = await salidasNuevas(id, participants);
+            despedirSalidas(sock, id, salientes);
         }
     });
 

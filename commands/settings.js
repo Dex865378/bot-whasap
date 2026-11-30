@@ -127,10 +127,26 @@ module.exports = {
             } else if (mode === 'off') {
                 await db.desactivarBienvenida(chatId);
                 return sock.sendMessage(chatId, { text: 'Bienvenidas *desactivadas*.' }, { quoted: msg });
+            } else if (mode === 'sticker') {
+                const valor = (args[1] || '').toLowerCase();
+                if (!['on', 'off'].includes(valor)) {
+                    return sock.sendMessage(chatId, { text: 'Uso: *!bienvenida sticker on/off*' }, { quoted: msg });
+                }
+                if (typeof db.setStickerActivo !== 'function') {
+                    return sock.sendMessage(chatId, { text: '⚠️ Reiniciá el bot para habilitar este ajuste.' }, { quoted: msg });
+                }
+                const r = await db.setStickerActivo('bienvenida', chatId, valor === 'on');
+                if (r && r.ok === false) return sock.sendMessage(chatId, { text: `❌ No pude guardar el ajuste: ${r.error || 'falla de base de datos'}` }, { quoted: msg });
+                return sock.sendMessage(chatId, {
+                    text: valor === 'on'
+                        ? '✅ Sticker de bienvenida *ACTIVADO* en este grupo.'
+                        : '🚫 Sticker de bienvenida *DESACTIVADO*.\n_El mensaje de bienvenida se sigue mandando._'
+                }, { quoted: msg });
             } else if (mode === 'ver') {
                 const conf = await db.tieneBienvenida(chatId);
                 if (!conf.activa) return sock.sendMessage(chatId, { text: 'Bienvenidas *desactivadas* en este grupo.\nUso: *!bienvenida on*' }, { quoted: msg });
-                return sock.sendMessage(chatId, { text: `👋 *Mensaje actual:*\n\n${conf.mensaje || '_(por defecto)_'}` }, { quoted: msg });
+                const stickerOn = typeof db.stickerActivo === 'function' ? await db.stickerActivo('bienvenida', chatId) : true;
+                return sock.sendMessage(chatId, { text: `👋 *Mensaje actual:*\n\n${conf.mensaje || '_(por defecto)_'}\n\n🎟️ Sticker: *${stickerOn ? 'ACTIVO' : 'DESACTIVADO'}*\nUso: *!bienvenida sticker on/off*` }, { quoted: msg });
             } else if (mode === 'test') {
                 // Prueba manual sin esperar que entre alguien. Si se menciona a
                 // usuarios, se les saluda a ellos; si no, al que pide la prueba.
@@ -146,7 +162,7 @@ module.exports = {
                 }
                 return;
             }
-            return sock.sendMessage(chatId, { text: 'Uso: *!bienvenida on/off/ver/test*' }, { quoted: msg });
+            return sock.sendMessage(chatId, { text: 'Uso: *!bienvenida on/off/ver/test/sticker*' }, { quoted: msg });
         }
 
         if (start === '!setbienvenida') {
@@ -171,10 +187,26 @@ module.exports = {
             } else if (mode === 'off') {
                 await db.desactivarDespedida(chatId);
                 return sock.sendMessage(chatId, { text: 'Despedidas *desactivadas*.' }, { quoted: msg });
+            } else if (mode === 'sticker') {
+                const valor = (args[1] || '').toLowerCase();
+                if (!['on', 'off'].includes(valor)) {
+                    return sock.sendMessage(chatId, { text: 'Uso: *!despedida sticker on/off*' }, { quoted: msg });
+                }
+                if (typeof db.setStickerActivo !== 'function') {
+                    return sock.sendMessage(chatId, { text: '⚠️ Reiniciá el bot para habilitar este ajuste.' }, { quoted: msg });
+                }
+                const r = await db.setStickerActivo('despedida', chatId, valor === 'on');
+                if (r && r.ok === false) return sock.sendMessage(chatId, { text: `❌ No pude guardar el ajuste: ${r.error || 'falla de base de datos'}` }, { quoted: msg });
+                return sock.sendMessage(chatId, {
+                    text: valor === 'on'
+                        ? '✅ Sticker de despedida *ACTIVADO* en este grupo.\n💡 Fijalo con *!setsticker despedida* (respondiendo a un sticker).'
+                        : '🚫 Sticker de despedida *DESACTIVADO*.\n_El mensaje de despedida se sigue mandando._'
+                }, { quoted: msg });
             } else if (mode === 'ver') {
                 const conf = await db.tieneDespedida(chatId);
                 if (!conf.activa) return sock.sendMessage(chatId, { text: 'Despedidas *desactivadas* en este grupo.\nUso: *!despedida on*' }, { quoted: msg });
-                return sock.sendMessage(chatId, { text: `👋 *Mensaje actual:*\n\n${conf.mensaje || '_(por defecto)_'}` }, { quoted: msg });
+                const stickerOn = typeof db.stickerActivo === 'function' ? await db.stickerActivo('despedida', chatId) : true;
+                return sock.sendMessage(chatId, { text: `👋 *Mensaje actual:*\n\n${conf.mensaje || '_(por defecto)_'}\n\n🎟️ Sticker: *${stickerOn ? 'ACTIVO' : 'DESACTIVADO'}*\nUso: *!despedida sticker on/off*\n💡 Fijá el sticker con *!setsticker despedida*` }, { quoted: msg });
             } else if (mode === 'test') {
                 const mentioned = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
                 const targets = mentioned.length > 0 ? mentioned : [sender];
@@ -188,7 +220,7 @@ module.exports = {
                 }
                 return;
             }
-            return sock.sendMessage(chatId, { text: 'Uso: *!despedida on/off/ver/test*' }, { quoted: msg });
+            return sock.sendMessage(chatId, { text: 'Uso: *!despedida on/off/ver/test/sticker*' }, { quoted: msg });
         }
 
         if (start === '!setdespedida') {

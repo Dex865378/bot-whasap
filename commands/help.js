@@ -641,16 +641,16 @@ const helpData = {
         cooldown: 'Ninguno (solo admins)'
     },
     '!bienvenida': {
-        desc: 'Gestiona mensajes de bienvenida (el bot no necesita ser admin para saludar).',
-        usage: '!bienvenida [on|off|ver|test]\n!setbienvenida <mensaje>',
-        ejemplo: '!bienvenida on\n!setbienvenida ¡Bienvenido {usuario}!\n!bienvenida test',
+        desc: 'Gestiona mensajes de bienvenida (el bot no necesita ser admin para saludar). Si entran más de 5 personas de golpe, se manda el mensaje a cada una pero un solo sticker.',
+        usage: '!bienvenida [on|off|ver|test|sticker on/off]\n!setbienvenida <mensaje>',
+        ejemplo: '!bienvenida on\n!bienvenida sticker off\n!setbienvenida ¡Bienvenido {usuario}!\n!bienvenida test',
         args: 'Estado o mensaje (opcional)',
         cooldown: 'Ninguno (solo admins)'
     },
     '!despedida': {
-        desc: 'Mensaje cuando alguien sale del grupo (el bot no necesita ser admin).',
-        usage: '!despedida [on|off|ver|test]\n!setdespedida <mensaje>',
-        ejemplo: '!despedida on\n!setdespedida Adiós {usuario}!\n!despedida test',
+        desc: 'Mensaje (y sticker opcional) cuando alguien sale del grupo. Si salen más de 5 de golpe, un solo sticker. El bot no necesita ser admin.',
+        usage: '!despedida [on|off|ver|test|sticker on/off]\n!setdespedida <mensaje>',
+        ejemplo: '!despedida on\n!despedida sticker off\n!setdespedida Adiós {usuario}!\n!despedida test',
         args: 'Estado o mensaje (opcional)',
         cooldown: 'Ninguno (solo admins)'
     },
@@ -662,9 +662,9 @@ const helpData = {
         cooldown: 'Ninguno (solo admins)'
     },
     '!setsticker': {
-        desc: 'Cambia el sticker de bienvenida: responde a un sticker con este comando y el bot lo usará para dar la bienvenida. Por grupo o global si lo pone el dueño por privado. Solo admins.',
-        usage: '!setsticker (respondiendo a un sticker)',
-        ejemplo: '!setsticker',
+        desc: 'Cambia el sticker de bienvenida o de despedida: responde a un sticker con este comando y el bot lo usará. Por grupo o global si lo pone el dueño por privado. Solo admins.',
+        usage: '!setsticker (bienvenida)\n!setsticker despedida (respondiendo a un sticker)',
+        ejemplo: '!setsticker\n!setsticker despedida',
         args: 'Sticker respondido',
         cooldown: 'Ninguno (solo admins)'
     },
