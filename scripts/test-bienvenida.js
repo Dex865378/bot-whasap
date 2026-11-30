@@ -8,6 +8,7 @@ const { stickersDeOleada, crearAcumuladorOleadas } = require('../utils/oleada');
 const { enviarStickersSiActivo } = require('../utils/stickersBienvenida');
 const settings = require('../commands/settings');
 const portadas = require('../commands/portadas');
+const { PORTADAS_VALIDAS, STICKERS_VALIDOS } = require('../database');
 
 let pasadas = 0;
 function ok(nombre, fn) {
@@ -44,6 +45,9 @@ ok('6 personas → 1 solo sticker', () => assert.strictEqual(stickersDeOleada(6)
 ok('20 personas → 1 solo sticker', () => assert.strictEqual(stickersDeOleada(20), 1));
 ok('0 personas → 0 stickers', () => assert.strictEqual(stickersDeOleada(0), 0));
 ok('umbral configurable', () => assert.strictEqual(stickersDeOleada(3, 2), 1));
+
+ok('la DB acepta la clave sticker_despedida', () => assert.ok(PORTADAS_VALIDAS.includes('sticker_despedida')));
+ok('las claves del interruptor son bienvenida y despedida', () => assert.deepStrictEqual(STICKERS_VALIDOS, ['bienvenida', 'despedida']));
 
 // --- 2. Acumulador con timers falsos ---
 function armarAcumulador() {
