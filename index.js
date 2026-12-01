@@ -12,6 +12,7 @@ const {
     downloadMediaMessage,
     getContentType,
     fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
     Browsers
 } = require('@whiskeysockets/baileys');
 const pino = require('pino');
@@ -1330,12 +1331,17 @@ async function startBot() {
 
     // Turso y la versión del protocolo se piden EN PARALELO: antes eran dos
     // esperas de red en serie que alargaban cada arranque en frío.
-    // (fetchLatestBaileysVersion NO se elimina: sin ella WhatsApp devuelve 405.)
+    // La versión se pide a web.whatsapp.com (sw.js): el JSON de Baileys se
+    // queda viejo y WhatsApp responde 405 "client_too_old" cuando el cliente
+    // no alcanza la versión mínima. fetchLatestBaileysVersion queda de respaldo.
     const [dbListo, versionWa] = await Promise.all([
         db.init().catch(() => false),
-        fetchLatestBaileysVersion().then(r => r.version).catch(() => undefined)
+        fetchLatestWaWebVersion().then(r => r.version).catch(() => undefined)
     ]);
     let waVersion = versionWa;
+    if (!waVersion) {
+        waVersion = await fetchLatestBaileysVersion().then(r => r.version).catch(() => undefined);
+    }
     if (waVersion) console.log(`📡 Versión WA Web: ${waVersion.join('.')}`);
     else console.warn('⚠️ No se pudo obtener versión WA, usando default');
 

@@ -8,7 +8,7 @@ Este documento es la BIBLIA del proyecto. TODO asistente DEBE leerlo PRIMERO ant
 
 ### ❌ LO QUE NUNCA DEBES HACER:
 1. **NO COMENTAR ni desactivar la autenticación de Turso** (`useTursoAuthState()`). Si lo haces, Render pierde la sesión en cada redeploy.
-2. **NO quitar `fetchLatestBaileysVersion()`**. Sin esto el bot da Error 405 infinito.
+2. **NO quitar la versión dinámica de WhatsApp**. `startBot()` usa `fetchLatestWaWebVersion()` (versión viva de `web.whatsapp.com/sw.js`) con `fetchLatestBaileysVersion()` de respaldo. El JSON de Baileys se queda viejo y WhatsApp responde **405 `client_too_old`** en bucle.
 3. **NO mover el bloque de "Registro Automático de Nombre"** arriba de la definición de `isCommand`. Causa un `ReferenceError` y el bot deja de responder.
 4. **NO ignorar el `B-ID` en `!ping`**. Si ves que el ID cambia entre mensajes, significa que hay dos instancias corriendo en Render y hay que apagar la vieja.
 5. **NO quitar el Heartbeat (setInterval)**. Es vital para que Turso mantenga la sesión viva en el plan gratuito de Render.
@@ -302,6 +302,15 @@ Plan completo en `PLAN_RENDIMIENTO_RENDER.md`. Resumen de lo aplicado:
 - **Tests**: `npm run test-kick` suma número local con `0` adelante, los tres formatos del mismo número (sin duplicar) y tokens con adornos/texto pegado. Sigue en `npm test`.
 
 
+
+### Fix 405 `client_too_old`: versión WA en vivo (v11.8.1, 2026-11-30)
+- **Síntoma**: a las 19:20 WhatsApp cerró la conexión y todas las reconexiones devolvían ``405 Connection Failure``; el watchdog relanzaba cada minuto y el bot nunca terminaba de conectar.
+- **Causa 1 (405)**: la versión de cliente salía de ``fetchLatestBaileysVersion()``, que lee el JSON del repo de Baileys: devolvía ``2.3000.1043857760`` (vieja). WhatsApp exige el ``client_revision`` actual.
+- **Fix**: ``startBot()`` pide **la versión en vivo** con ``fetchLatestWaWebVersion()`` (``client_revision`` de ``web.whatsapp.com/sw.js``, hoy ``2.3000.1056616254``) y deja ``fetchLatestBaileysVersion()`` como respaldo. El 405 desapareció.
+- **Causa 2 (bucle de reinicios)**: ``watchdog.ps1`` no reseteaba ``stalls.txt`` al relanzar, así que cada chequeo volvía a matar el bot y nunca llegaba a conectar.
+- **Fix**: el watchdog ahora da **4 minutos de gracia** al arrancar (Turso + precarga de claves + reintentos tardan) y **resetea el contador** en cada relanzamiento.
+- **Pendiente**: tras el fix, WhatsApp respondió **403 forbidden** (rechazo de sesión/cuenta: dispositivo desvinculado o restricción temporal). Se coordina con el dueño del número para verificar en el teléfono si el bot sigue en *Dispositivos vinculados*; si no, hay que revincular con QR.
+- **Variables**: ``ESTADO_DEL_PROYECTO.md`` y ``index.js``; el watchdog vive fuera del repo en ``C:\Users\Dex\.diky\watchdog.ps1``.
 
 ### Bienvenida y despedida dinámicas estilo "Team Anime" (v11.8.0, 2026-11-29)
 - **Formato nuevo** (bienvenida): ``❀ ¡*Buenos días*! Llegó a ✩‧₊˚𝑫𝒊𝒌𝒚 𝑭𝒂𝒏𝒔 ‧͙ ๋࣭❤️࣪˖`` + ``» @549…`` + ``•(=^●ω●^=)• {frase}`` + pie con *!menu*. La despedida usa la misma estructura: ``❀ ¡*Adiós*! Se va de …`` y ``> ✐ Si vuelves, aquí te esperamos.``
