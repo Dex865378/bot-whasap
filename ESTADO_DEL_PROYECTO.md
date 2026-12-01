@@ -2,6 +2,18 @@
 
 Este documento es la BIBLIA del proyecto. TODO asistente DEBE leerlo PRIMERO antes de tocar cualquier archivo.
 
+## ⏸️ PROYECTO SUSPENDIDO (2026-11-30)
+
+- **Motivo**: la cuenta de WhatsApp del bot fue **baneada** el 2026-11-30. Venía de tres golpes seguidos: el `405 client_too_old` por versión vieja, el bucle de reinicios del watchdog y un test de `!kick` masivo (200+ expulsiones). El `403 forbidden` final fue el ban, no un bug de código.
+- **Estado dejado**: sin procesos (`node index.js` y supervisor detenidos), tarea `DikyBotRun` en *Ready* (no arranca sola), `DikyBotWatchdog` **Disabled**, sesión de WhatsApp borrada (Turso sin `creds`, hay que revincular con QR).
+- **Para reanudar** (cuando haya número nuevo):
+  1. Número **nuevo y dedicado** (no el baneado), calentado unos días con uso normal.
+  2. Actualizar `NUMERO_BOT` y `NUMERO_ADMIN` en `.env`.
+  3. `Start-ScheduledTask DikyBotRun` y abrir `http://localhost:10000` para escanear el QR desde ese teléfono.
+  4. Cuando conecte y responda: `Enable-ScheduledTask DikyBotWatchdog`.
+  5. No repetir: `!kick` de +50 de golpe, broadcast a no-contactos, reinicios en bucle.
+- **Mejoras acordadas antes de reanudar**: modo respuesta-solo (nunca iniciar DM), registro de opt-in, cooldown + jitter por chat, kick por tandas con pausa, backoff ante 403/405/440.
+
 ---
 
 ## 🚨 ADVERTENCIAS CRÍTICAS (LEER PRIMERO)
