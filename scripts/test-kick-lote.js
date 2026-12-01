@@ -131,14 +131,20 @@ async function probar(nombre, fn) {
         assert.ok(/Fallaron:\s*1/.test(textoTodo(estado)), 'el 403 se reporta como fallo');
     });
 
-    await probar('sin tope: procesa la lista entera (74)', async () => {
+    await probar('tope anti-ban: recorta listas grandes a 15 en lotes de 4 con pausas y avisa pendientes', async () => {
         const { sock, estado } = sockFalso(participantes(80));
+        const pausas = [];
         const args = Array.from({ length: 74 }, (_, i) => numero(i + 1));
-        await execute(sock, GRUPO, msgCon('!kick'), args, extras());
+        const ex = extras();
+        ex.delay = async (ms) => { pausas.push(ms); };
+        await execute(sock, GRUPO, msgCon('!kick'), args, ex);
         const jids = estado.llamadas.flatMap((l) => l.jids);
-        assert.strictEqual(jids.length, 74, 'no recorta a 50');
-        assert.ok(/Expulsados:\s*74/.test(textoTodo(estado)));
-        assert.ok(!/máximo es 50/.test(textoTodo(estado)), 'ya no avisa de tope');
+        assert.strictEqual(jids.length, 15, 'debe limitar a 15 por comando para evitar ban por kick masivo');
+        assert.ok(estado.llamadas.every((l) => l.jids.length <= 4), 'cada lote debe ser de máximo 4 personas');
+        assert.ok(pausas.length === estado.llamadas.length - 1, 'debe pausar entre cada lote');
+        assert.ok(pausas.every((ms) => ms >= 3500), 'cada pausa entre lotes debe ser >= 3500ms');
+        assert.ok(/Expulsados:\s*15/.test(textoTodo(estado)));
+        assert.ok(/59/.test(textoTodo(estado)) && /pendiente/i.test(textoTodo(estado)), 'debe informar cuántos quedaron pendientes');
     });
 
     await probar('grupo migrado a @lid: el número matchea por phoneNumber', async () => {

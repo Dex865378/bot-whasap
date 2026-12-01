@@ -108,6 +108,18 @@ module.exports = {
 
         if (start === '!tag') {
             if (!isAdmin) return sock.sendMessage(chatId, { text: 'Solo admins.' });
+            const tagCdEnv = parseInt(process.env.TAG_GROUP_COOLDOWN_MS, 10);
+            const tagCooldownMs = Number.isFinite(tagCdEnv) && tagCdEnv >= 0 ? tagCdEnv : 300000;
+            if (tagCooldownMs > 0 && botState) {
+                if (!botState.tagCooldowns) botState.tagCooldowns = new Map();
+                const lastTag = botState.tagCooldowns.get(chatId) || 0;
+                const faltaMs = tagCooldownMs - (Date.now() - lastTag);
+                if (faltaMs > 0) {
+                    const seg = Math.ceil(faltaMs / 1000);
+                    return sock.sendMessage(chatId, { text: `⏳ Espera *${seg} s* para volver a usar *!tag* en este grupo.` }, { quoted: msg });
+                }
+                botState.tagCooldowns.set(chatId, Date.now());
+            }
             const meta = await sock.groupMetadata(chatId);
             const participants = meta.participants;
             const message = args.join(' ') || 'Atencion a todos!';

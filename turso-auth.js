@@ -260,8 +260,8 @@ async function useTursoAuthState() {
 }
 
 /**
- * Clasifica códigos de desconexión no autorizados (401/403/419/loggedOut)
- * aplicando backoff gradual antes de invalidar credenciales en Turso.
+ * Clasifica códigos de desconexión no autorizados (401/403/405/419/loggedOut)
+ * aplicando backoff gradual antes de invalidar credenciales o pausar reintentos.
  */
 function clasificarDesconexionAuth(code, counters = {}, disconnectReason = {}) {
     const c401 = counters.errores401 || 0;
@@ -270,9 +270,11 @@ function clasificarDesconexionAuth(code, counters = {}, disconnectReason = {}) {
     const forbiddenCode = disconnectReason.forbidden ?? 403;
 
     const es401 = code === loggedOutCode || code === 401;
-    const es403 = code === forbiddenCode || code === 403 || code === 419;
+    // 405 (client_too_old / method not allowed) entra aquí para cortar bucles de
+    // reconexión cada 8s igual que 403/419 y nunca borrar la sesión sola.
+    const es403o405 = code === forbiddenCode || code === 403 || code === 419 || code === 405;
 
-    if (!es401 && !es403) {
+    if (!es401 && !es403o405) {
         return { handled: false, shouldReset: false, errores401: 0, errores403: 0 };
     }
 
@@ -300,18 +302,17 @@ function clasificarDesconexionAuth(code, counters = {}, disconnectReason = {}) {
         };
     }
 
-    // 403/419 (forbidden): backoff gradual, NUNCA borrar sesión automáticamente.
-    // Tras 5 intentos seguidos, dejar de reintentar (shouldStop) y esperar
-    // reinicio manual desde el dashboard.
+    // 403/405/419: backoff gradual, NUNCA borrar sesión automáticamente.
+    // Tras 5 intentos seguidos, detener reintentos (shouldStop) para no quemar la cuenta.
     const next = c403 + 1;
     if (next >= 5) {
         return {
             handled: true,
             shouldReset: false,
             shouldStop: true,
-            reason: `forbidden/${code}`,
+            reason: code === 405 ? 'client_too_old/405' : `forbidden/${code}`,
             waitMs: 0,
-            status: `⛔ Error ${code} persistente — reinicia manualmente cuando el número esté habilitado`,
+            status: `⛔ Error ${code} persistente — pausado para proteger el número (borra .auth_paused al reanudar)`,
             errores401: 0,
             errores403: next,
         };

@@ -10,7 +10,7 @@
     "test-stickers": "node scripts/test-sticker-audio.js && node scripts/test-sticker-sa.js && node scripts/test-sticker-cache.js",
     "test-sa": "node scripts/test-sticker-sa.js",
     "test-sticker-cache": "node scripts/test-sticker-cache.js",
-    "test-anti-ban": "node scripts/test-anti-ban.js",
+    "test-anti-ban": "node scripts/test-anti-ban.js && node scripts/test-antiban-rapido.js",
     "test-db": "node test-turso.js",
     "reset-session": "node scripts/reset-session.js"
   },

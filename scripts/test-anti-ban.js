@@ -222,12 +222,12 @@ const assert = require('assert');
     });
 
     // ── Verificar constantes ──
-    await probar('QUEUE_MIN_DELAY_MS >= 2000 (sin env override)', async () => {
+    await probar('QUEUE_MIN_DELAY_MS entre 900 y 1500 (perfil PC ágil anti-ban)', async () => {
         const src = require('fs').readFileSync(require('path').join(__dirname, '..', 'index.js'), 'utf8');
         const match = src.match(/QUEUE_MIN_DELAY_MS\s*=\s*envInt\s*\(\s*['"]PERF_QUEUE_MIN_MS['"]\s*,\s*(\d+)/);
         assert.ok(match, 'debe encontrar la declaración de QUEUE_MIN_DELAY_MS');
         const defaultVal = parseInt(match[1], 10);
-        assert.ok(defaultVal >= 2000, `default ${defaultVal} debe ser >= 2000`);
+        assert.ok(defaultVal >= 900 && defaultVal <= 1500, `default ${defaultVal} debe estar entre 900 y 1500ms`);
     });
 
     await probar('no existe modo turbo (10ms/20ms/35ms) en procesarColaSalida', async () => {

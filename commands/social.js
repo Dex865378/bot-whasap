@@ -5,7 +5,7 @@ module.exports = {
     name: 'utilities',
     isMultiple: true,
     names: ['!config', '!kick', '!promover', '!broadcast', '!anuncio', '!sorteo'],
-    async execute(sock, chatId, msg, args, { start, cmd, txt, sender, isGroup, isAdmin, isGlobalAdmin, db, botState, delay, ADMIN_NUM }) {
+    async execute(sock, chatId, msg, args, { start, cmd, txt, sender, isGroup, isAdmin, isGlobalAdmin, db, botState, delay, ADMIN_NUM, antiBanGuard }) {
 
         // ==========================================
         //  !kick @usuario — Expulsar del grupo
@@ -107,11 +107,39 @@ module.exports = {
 
             // El bot no se expulsa a sí mismo, aunque lo peguen por error
             const propio = sinDispositivo(sock.user?.id || '');
-            const aExpulsar = objetivos.filter((jid) => {
+            const aExpulsarTodos = objetivos.filter((jid) => {
                 if (jid === propio) { noEstaban.push(jid); return false; }
                 return true;
             });
-            const pedidos = aExpulsar.length + noEstaban.length + ambiguos.length;
+
+            // Tope anti-ban: evita expulsiones masivas de golpe (causa real de ban).
+            const KICK_BATCH_SIZE = 4;
+            const maxKickEnv = parseInt(process.env.KICK_MAX_PER_CMD, 10);
+            const maxKick = Number(antiBanGuard?.getPerfil?.().maxKick)
+                || (Number.isFinite(maxKickEnv) && maxKickEnv > 0 ? maxKickEnv : 15);
+            const kickCooldownEnv = parseInt(process.env.KICK_GROUP_COOLDOWN_MS, 10);
+            const kickCooldownMs = Number.isFinite(kickCooldownEnv) && kickCooldownEnv >= 0 ? kickCooldownEnv : 120000;
+
+            if (aExpulsarTodos.length >= KICK_BATCH_SIZE && kickCooldownMs > 0 && botState) {
+                if (!botState.kickCooldowns) botState.kickCooldowns = new Map();
+                const lastKick = botState.kickCooldowns.get(chatId) || 0;
+                const faltaMs = kickCooldownMs - (Date.now() - lastKick);
+                if (faltaMs > 0) {
+                    const seg = Math.ceil(faltaMs / 1000);
+                    return sock.sendMessage(chatId, {
+                        text: `⏳ Para proteger la cuenta de WhatsApp, espera *${seg} s* antes de otra tanda de *!kick* en este grupo.`
+                    }, { quoted: msg });
+                }
+            }
+
+            const aExpulsar = aExpulsarTodos.slice(0, maxKick);
+            const pendientesPorTope = Math.max(0, aExpulsarTodos.length - aExpulsar.length);
+            const pedidos = aExpulsarTodos.length + noEstaban.length + ambiguos.length;
+
+            // Suprimir despedidas automáticas mientras corre la tanda de !kick para no disparar ráfagas extra.
+            if (aExpulsar.length > 0) {
+                antiBanGuard?.suprimirDespedidas?.(chatId, 45000);
+            }
 
             const expulsados = [];
             const fallaron = [];
@@ -131,28 +159,40 @@ module.exports = {
                 }
             };
 
-            // 6 y 7) Expulsión en lotes de 10; si un lote falla entero, se reintenta de a uno
-            for (let i = 0; i < aExpulsar.length; i += 10) {
-                const lote = aExpulsar.slice(i, i + 10);
+            // Expulsión en lotes pequeños (máx 4) con pausa variable entre lotes y en reintentos 1 a 1
+            for (let i = 0; i < aExpulsar.length; i += KICK_BATCH_SIZE) {
+                const lote = aExpulsar.slice(i, i + KICK_BATCH_SIZE);
                 try {
                     const respuesta = await sock.groupParticipantsUpdate(chatId, lote, 'remove');
                     repartir(respuesta, lote);
                 } catch (e) {
-                    for (const jid of lote) {
+                    for (let j = 0; j < lote.length; j++) {
+                        const jid = lote[j];
                         try {
                             const respuesta = await sock.groupParticipantsUpdate(chatId, [jid], 'remove');
                             repartir(respuesta, [jid]);
                         } catch (e2) {
                             fallaron.push(jid);
                         }
+                        if (j + 1 < lote.length && typeof delay === 'function') {
+                            await delay(1500 + Math.floor(Math.random() * 800));
+                        }
                     }
                 }
-                // Pausa entre lotes (nunca después del último)
-                if (i + 10 < aExpulsar.length && typeof delay === 'function') await delay(1500);
+                // Pausa anti-ban entre lotes (nunca después del último)
+                if (i + KICK_BATCH_SIZE < aExpulsar.length && typeof delay === 'function') {
+                    await delay(3800 + Math.floor(Math.random() * 1700));
+                }
             }
 
-            // 8) UN solo mensaje final con el resumen
+            if (aExpulsar.length >= KICK_BATCH_SIZE && botState) {
+                if (!botState.kickCooldowns) botState.kickCooldowns = new Map();
+                botState.kickCooldowns.set(chatId, Date.now());
+            }
+
+            // UN solo mensaje final con el resumen
             let texto = `🧹 *Limpieza del grupo*\n━━━━━━━━━━━━━━\nExpulsados: ${expulsados.length}\nNo estaban: ${noEstaban.length}\nFallaron: ${fallaron.length}`;
+            if (pendientesPorTope > 0) texto += `\n⏳ Quedaron ${pendientesPorTope} pendientes (tope seguro: ${maxKick} por tanda; vuelve a usar *!kick* en 2 min).`;
             if (ambiguos.length > 0) texto += `\n⚠️ Ambiguos: ${ambiguos.length} (no los toqué, coincidía más de uno)`;
             if (fallaron.length > 0) texto += `\n❌ No pude expulsar a: ${fallaron.map(j => `@${j.split('@')[0]}`).join(', ')}`;
 
@@ -194,7 +234,9 @@ module.exports = {
             const action = args[1]?.toLowerCase() === 'remove' ? 'demote' : 'promote';
             const verb = action === 'promote' ? 'promovido a *administrador*' : 'removido de los *administradores*';
 
-            for (const jid of mencionados) {
+            const objetivosProm = mencionados.slice(0, 5);
+            for (let i = 0; i < objetivosProm.length; i++) {
+                const jid = objetivosProm[i];
                 try {
                     await sock.groupParticipantsUpdate(chatId, [jid], action);
                     await sock.sendMessage(chatId, {
@@ -203,6 +245,9 @@ module.exports = {
                     });
                 } catch (e) {
                     await sock.sendMessage(chatId, { text: `❌ No pude cambiar el rol de @${jid.split('@')[0]}.`, mentions: [jid] });
+                }
+                if (i + 1 < objetivosProm.length && typeof delay === 'function') {
+                    await delay(2000 + Math.floor(Math.random() * 1000));
                 }
             }
             return;

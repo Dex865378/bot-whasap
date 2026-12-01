@@ -18,10 +18,11 @@ function textoAvisoGrupo({ segundos: s } = {}) {
     return `Límite de stickers por minuto. Espera ${segundos(s)}s.`;
 }
 
-async function enviarAvisoInmediato(sock, chatId, msg, texto, { pausaGlobal, timeoutMs = 5000 } = {}) {
+async function enviarAvisoInmediato(sock, chatId, msg, texto, { pausaGlobal, antiBanGuard, timeoutMs = 5000 } = {}) {
     if (!sock?.sendMessage || !texto) return false;
     try {
         if (pausaGlobal?.msRestantes?.() > 0) return false;
+        if (antiBanGuard?.puedeEnviarAvisoRapido?.() === false) return false;
     } catch (_) { }
     let timer;
     try {
@@ -31,6 +32,7 @@ async function enviarAvisoInmediato(sock, chatId, msg, texto, { pausaGlobal, tim
                 timer = setTimeout(() => reject(new Error('aviso timeout')), timeoutMs);
             })
         ]);
+        try { antiBanGuard?.registrarEnvio?.(); } catch (_) { }
         return true;
     } catch (_) {
         return false;

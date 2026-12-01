@@ -12,7 +12,11 @@ Este documento es la BIBLIA del proyecto. TODO asistente DEBE leerlo PRIMERO ant
   3. `Start-ScheduledTask DikyBotRun` y abrir `http://localhost:10000` para escanear el QR desde ese teléfono.
   4. Cuando conecte y responda: `Enable-ScheduledTask DikyBotWatchdog`.
   5. No repetir: `!kick` de +50 de golpe, broadcast a no-contactos, reinicios en bucle.
-- **Mejoras acordadas antes de reanudar**: modo respuesta-solo (nunca iniciar DM), registro de opt-in, cooldown + jitter por chat, kick por tandas con pausa, backoff ante 403/405/440.
+- **Mejoras anti-ban implementadas (2026-12-01, perfil PC rápido + seguro)**:
+  - Velocidad inteligente: `composing` reducido a `450–1950 ms` proporcional + `QUEUE_MIN_DELAY_MS = 1000 ms` (sube solo en chat lento o warm-up); `Browsers.windows('Chrome')` en Windows y detección automática `ES_ENTORNO_PC` (`MAX_STICKERS_LOCAL=4`, `STICKER_VIDEO_THREADS=2`, audio paralelo).
+  - Fugas cerradas: `!kick` limitado a `15` por tanda en lotes de `4` (pausas `3.8–5.5 s` y `1.5–2.3 s` en reintentos 1-a-1, cooldown de `2 min` entre tandas y supresión automática de despedidas durante `!kick`); `!promover` limitado a `5` con pausa; `!tag` con cooldown de `5 min` por grupo; bienvenidas, despedidas, subastas, recordatorios y AFK enrutados por `colaSalida`; `ALLOW_PUBLIC_DM=0` (solo grupos + admin en privado).
+  - Presupuesto global y warm-up (`utils/antiBanGuard.js`): tope por minuto/hora (`24/min`, `450/h` en normal; `WARMUP_START_DATE=YYYY-MM-DD` activa ramp-up automático de 7 días para número nuevo) y métricas en `/health.antiBan`.
+  - Cortafuegos anti-bucle: `405` protegido igual que `403/419` en `clasificarDesconexionAuth`; al detenerse escribe `.auth_paused` y `supervisor.ps1` / `watchdog.ps1` se detienen en lugar de reiniciar en bucle (borrar `.auth_paused` antes de reanudar).
 
 ---
 

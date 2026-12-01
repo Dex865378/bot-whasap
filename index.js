@@ -33,6 +33,13 @@ const { getStats: getStickerCacheStats } = require('./utils/stickerCache');
 const { resolverFfmpeg, convertirAWebpBuffer, procesarStickerCompleto, limpiarTemporalesStickers } = require('./utils/stickerProcessor');
 const { esError463, esActualizacion463, normalizarReachout } = require('./utils/reachout');
 const { crearPausaGlobal } = require('./utils/pausaGlobal');
+const {
+    calcularTypingMs,
+    crearPresupuestoCuenta,
+    permitirMensajePrivado,
+    escribirPausaAuth,
+    limpiarPausaAuth
+} = require('./utils/antiBanGuard');
 const { limpiarTextoDeComando } = require('./utils/texto');
 const { textoAvisoSticker, textoAvisoGrupo, enviarAvisoInmediato } = require('./utils/avisoSticker');
 const { crearAcumuladorOleadas } = require('./utils/oleada');
@@ -78,14 +85,17 @@ const STICKER_USER_COOLDOWN_MS = envInt('STICKER_USER_COOLDOWN_MS', 45000, 1000)
 // 0 = sin tope por grupo/minuto (el 45 s por usuario y el cooldown global quedan).
 const STICKER_GROUP_PER_MIN = envInt('STICKER_GROUP_PER_MIN', 15, 0);
 const STICKER_GLOBAL_COOLDOWN_MS = envInt('STICKER_GLOBAL_COOLDOWN_MS', 4000, 1000);
-const AVISO_STICKER_COOLDOWN_MS = envInt('AVISO_STICKER_COOLDOWN_MS', 3000, 0);
+const AVISO_STICKER_COOLDOWN_MS = envInt('AVISO_STICKER_COOLDOWN_MS', 12000, 0);
+const ALLOW_PUBLIC_DM = process.env.ALLOW_PUBLIC_DM === '1';
+const AUTH_PAUSED_PATH = path.join(__dirname, '.auth_paused');
+const antiBanGuard = crearPresupuestoCuenta();
 const stickerGroupBudget = new Map();
 
 // Delay gaussiano: simula varianza humana (no uniforme)
-function gaussianDelay(mean, stddev) {
+function gaussianDelay(mean, stddev, minMs = 500) {
     const u1 = Math.random(), u2 = Math.random();
     const z = Math.sqrt(-2 * Math.log(u1 || 0.001)) * Math.cos(2 * Math.PI * u2);
-    return Math.max(800, Math.round(mean + z * stddev));
+    return Math.max(minMs, Math.round(mean + z * stddev));
 }
 const PUBLIC_RENDER_URL = process.env.RENDER_EXTERNAL_URL
     || (process.env.RENDER_SERVICE_NAME ? `https://${process.env.RENDER_SERVICE_NAME}.onrender.com` : '');
@@ -273,10 +283,10 @@ global.colaSalida = colaSalida; // Exponer para diagnósticos
 const slowChats = new Map(); // chatId -> timestamp hasta cuando se reducen envios extra
 const MAX_COLA_SALIDA = envInt('MAX_COLA_SALIDA', 200, 50); // Cola amplia para ráfagas sin descartar respuestas
 
-// Pausa base entre mensajes del mismo chat. 120ms (~8 msgs/s máx) evita
-// ráfagas de spam que provocan bans/403 de WhatsApp y es 2x más ágil que 250ms.
+// Pausa base entre mensajes del mismo chat (perfil PC ágil anti-ban).
+// Sube automáticamente en warm-up o si el chat viene de 429/463/timeout.
 // Override sin redeploy: PERF_QUEUE_MIN_MS.
-const QUEUE_MIN_DELAY_MS = envInt('PERF_QUEUE_MIN_MS', 2000, 500);
+const QUEUE_MIN_DELAY_MS = envInt('PERF_QUEUE_MIN_MS', 1000, 500);
 
 const SEND_MESSAGE_TIMEOUT_MS = envInt('SEND_MESSAGE_TIMEOUT_MS', 25000, 5000);
 
@@ -357,16 +367,16 @@ async function procesarColaSalida(sock, chatId) {
 
     while (estado.cola.length > 0) {
         const { content, options, resolve, reject } = estado.cola.shift();
-        // Si otro chat recibió 429, esta cola también espera: no se sigue
-        // martillando la cuenta mientras WhatsApp pide frenar.
+        // Si otro chat recibió 429 o la cuenta alcanzó su presupuesto por min/h,
+        // esperar aquí ANTES de martillar a WhatsApp.
         await pausaGlobal.esperar();
-        // Simular "escribiendo..." para mensajes de texto (anti-ban crítico)
+        await antiBanGuard.esperarTurno();
+        // Simular "escribiendo..." ágil pero natural (0.45-1.95s normal, más pausado si chat lento)
         if (content?.text && !content._relay && !content.react) {
             try {
                 await sock.sendPresenceUpdate('composing', chatId);
-                const typingMs = Math.min(Math.max(content.text.length * 40, 1500), 6000);
-                const jitter = Math.floor(Math.random() * 800);
-                await new Promise(r => setTimeout(r, typingMs + jitter));
+                const typingMs = calcularTypingMs(content.text, { lento: esChatLento(chatId) });
+                await new Promise(r => setTimeout(r, typingMs));
                 await sock.sendPresenceUpdate('paused', chatId);
             } catch (_) {}
         }
@@ -383,6 +393,7 @@ async function procesarColaSalida(sock, chatId) {
             } else {
                 result = await sendMessageConTimeout(sock, chatId, content, options);
             }
+            antiBanGuard.registrarEnvio();
             estado.lastSendAt = Date.now();
             resolve(result);
         } catch (e) {
@@ -414,6 +425,7 @@ async function procesarColaSalida(sock, chatId) {
                     } else {
                         result = await sendMessageConTimeout(sock, chatId, content, options);
                     }
+                    antiBanGuard.registrarEnvio();
                     estado.lastSendAt = Date.now();
                     resolve(result);
                 } catch (e2) { reject(e2); }
@@ -421,10 +433,11 @@ async function procesarColaSalida(sock, chatId) {
                 reject(e);
             }
         }
-        // Pausa entre mensajes: delay gaussiano para parecer humano.
-        // Distribución centrada en QUEUE_MIN_DELAY_MS con stddev de 800ms.
-        const baseDelay = esChatLento(chatId) ? Math.max(QUEUE_MIN_DELAY_MS * 2, 4000) : QUEUE_MIN_DELAY_MS;
-        const delayMs = gaussianDelay(baseDelay, 800);
+        // Pausa entre mensajes: delay gaussiano ágil (1s base en PC normal; más alto en warm-up o chat lento).
+        const perfilCola = antiBanGuard.getPerfil();
+        const baseNormal = Math.max(QUEUE_MIN_DELAY_MS, perfilCola.queueBaseMs);
+        const baseDelay = esChatLento(chatId) ? Math.max(baseNormal * 3, 3500) : baseNormal;
+        const delayMs = gaussianDelay(baseDelay, 350);
         if (estado.cola.length > 0) await new Promise(r => setTimeout(r, delayMs));
     }
 
@@ -616,7 +629,7 @@ async function enviarBienvenida(sock, groupId, participantJid) {
         if (!bienvenidaImg) bienvenidaImg = getBienvenidaAssets().img;
         if (bienvenidaImg) {
             try {
-                await sock.sendMessage(groupId, {
+                await enviarConCola(sock, groupId, {
                     image: bienvenidaImg,
                     caption: texto,
                     mentions: [participantJid]
@@ -624,10 +637,10 @@ async function enviarBienvenida(sock, groupId, participantJid) {
                 console.log(`📸 Bienvenida enviada a ${nombre}`);
             } catch (eImg) {
                 console.error(`❌ Error imagen bienvenida:`, eImg.message);
-                await sock.sendMessage(groupId, { text: texto, mentions: [participantJid] });
+                await enviarConCola(sock, groupId, { text: texto, mentions: [participantJid] });
             }
         } else {
-            await sock.sendMessage(groupId, { text: texto, mentions: [participantJid] });
+            await enviarConCola(sock, groupId, { text: texto, mentions: [participantJid] });
         }
     } catch (e) {
         console.error('❌ Error en enviarBienvenida:', e.message);
@@ -641,7 +654,8 @@ async function enviarStickerBienvenida(sock, groupId, cantidad = 1) {
         const conf = await db.tieneBienvenida(groupId).catch(() => ({ activa: true }));
         if (!conf.activa) return 0;
         const sticker = (await db.getPortada('sticker_bienvenida', groupId).catch(() => null)) || getBienvenidaAssets().stk;
-        return await enviarStickersSiActivo({ sock, db, groupId, clave: 'bienvenida', sticker, cantidad, etiqueta: 'bienvenida' });
+        const sockCola = crearSockProxy(sock, { queueSend: true });
+        return await enviarStickersSiActivo({ sock: sockCola, db, groupId, clave: 'bienvenida', sticker, cantidad, etiqueta: 'bienvenida' });
     } catch (e) {
         console.error('❌ Error en enviarStickerBienvenida:', e.message);
         return 0;
@@ -655,7 +669,8 @@ async function enviarStickerDespedida(sock, groupId, cantidad = 1) {
         const conf = await db.tieneDespedida(groupId).catch(() => ({ activa: true }));
         if (!conf.activa) return 0;
         const sticker = (await db.getPortada('sticker_despedida', groupId).catch(() => null)) || getBienvenidaAssets().stk;
-        return await enviarStickersSiActivo({ sock, db, groupId, clave: 'despedida', sticker, cantidad, etiqueta: 'despedida' });
+        const sockCola = crearSockProxy(sock, { queueSend: true });
+        return await enviarStickersSiActivo({ sock: sockCola, db, groupId, clave: 'despedida', sticker, cantidad, etiqueta: 'despedida' });
     } catch (e) {
         console.error('❌ Error en enviarStickerDespedida:', e.message);
         return 0;
@@ -663,14 +678,17 @@ async function enviarStickerDespedida(sock, groupId, cantidad = 1) {
 }
 
 // Oleadas por grupo: si entran/salen más de 5 personas casi juntas se manda el
-// mensaje a cada una pero UN SOLO sticker. Viven a nivel de módulo para no
-// reiniciarse con cada reconexión del socket.
+// mensaje en cola (nunca en ráfaga paralela) y UN SOLO sticker.
 const oleadaBienvenidas = crearAcumuladorOleadas();
 const oleadaDespedidas = crearAcumuladorOleadas();
 
 function saludarEntradas(sock, groupId, jids) {
     if (!jids || jids.length === 0) return;
-    Promise.allSettled(jids.map(p => enviarBienvenida(sock, groupId, p))).catch(() => {});
+    (async () => {
+        for (const p of jids) {
+            await enviarBienvenida(sock, groupId, p);
+        }
+    })().catch(() => {});
     for (const p of jids) {
         oleadaBienvenidas.agregar(groupId, p, (cantidad) => enviarStickerBienvenida(activeSock || sock, groupId, cantidad));
     }
@@ -678,7 +696,13 @@ function saludarEntradas(sock, groupId, jids) {
 
 function despedirSalidas(sock, groupId, jids) {
     if (!jids || jids.length === 0) return;
-    Promise.allSettled(jids.map(p => enviarDespedida(sock, groupId, p))).catch(() => {});
+    // Si acaba de correr un !kick en este grupo, omitir despedidas en masa para no multiplicar envíos.
+    if (antiBanGuard.despedidaSuprimida(groupId)) return;
+    (async () => {
+        for (const p of jids) {
+            await enviarDespedida(sock, groupId, p);
+        }
+    })().catch(() => {});
     for (const p of jids) {
         oleadaDespedidas.agregar(groupId, p, (cantidad) => enviarStickerDespedida(activeSock || sock, groupId, cantidad));
     }
@@ -722,14 +746,14 @@ async function enviarDespedida(sock, groupId, participantJid) {
         if (!img) img = getBienvenidaAssets().img;
         if (img) {
             try {
-                await sock.sendMessage(groupId, { image: img, caption: texto, mentions: [participantJid] });
+                await enviarConCola(sock, groupId, { image: img, caption: texto, mentions: [participantJid] });
                 console.log(`👋 Despedida enviada a ${nombre}`);
                 return;
             } catch (eImg) {
                 console.error(`❌ Error imagen despedida:`, eImg.message);
             }
         }
-        await sock.sendMessage(groupId, { text: texto, mentions: [participantJid] });
+        await enviarConCola(sock, groupId, { text: texto, mentions: [participantJid] });
     } catch (e) {
         console.error('❌ Error en enviarDespedida:', e.message);
     }
@@ -1172,6 +1196,7 @@ async function dashboardHandler(req, res) {
         sendJson(200, {
             ok: true,
             connected: botState.isConnected,
+            authPaused: !!botState.authPaused,
             instancia: {
                 id: botState.instanceId,
                 servicio: process.env.RENDER_SERVICE_ID || os.hostname(),
@@ -1187,6 +1212,7 @@ async function dashboardHandler(req, res) {
             stickersPool: { ...stickerPool.getStats(), cacheCleanups: _stickerCleanups },
             stickersCache: getStickerCacheStats(),
             stickerGate: { ...stickerGate },
+            antiBan: antiBanGuard.getStats(),
             reachout: { ...reachout },
             inFlightMsgs: mensajesEnVuelo,
             groupMetaCached: groupMetaCache.size,
@@ -1257,10 +1283,11 @@ async function convertirAWebp(buffer, isVideo = false) {
     return convertirAWebpBuffer(buffer, isVideo, { ffmpegPath: FFMPEG_PATH });
 }
 
-// Pool combinado de stickers: con PC conectada usa 100% la PC; si la PC está
-// apagada usa Render de respaldo de a 1 ffmpeg para no saturar 0.1 vCPU con timeouts.
+// Pool combinado de stickers: en PC aprovecha múltiples hilos/paralelismo local;
+// en Render (512MB / 0.1 vCPU) cae a 1 ffmpeg secuencial si no hay worker PC.
+const ES_ENTORNO_PC = !process.env.RENDER && !process.env.RENDER_SERVICE_ID;
 const stickerPool = new StickerPool({
-    maxLocal: envInt('MAX_STICKERS_LOCAL', 1, 1),
+    maxLocal: envInt('MAX_STICKERS_LOCAL', ES_ENTORNO_PC ? 4 : 1, 1),
     maxQueue: envInt('MAX_COLA_STICKERS', 200, 20),
     workerJobTimeoutMs: envInt('WORKER_JOB_TIMEOUT_MS', 60000, 10000),
     localRunner: ({ buffer, esVideo, necesitaAudio, audioBuffer, segundos }) => procesarStickerCompleto({
@@ -1270,10 +1297,11 @@ const stickerPool = new StickerPool({
         audioBuffer,
         segundos,
         ffmpegPath: FFMPEG_PATH,
-        // En Render (512MB) conviene secuencial; en una PC con RAM de sobra se
-        // puede correr audio y WebP en paralelo. STICKER_AUDIO_PARALELO=1 lo activa.
-        parallelAudio: process.env.STICKER_AUDIO_PARALELO === '1',
-        videoThreads: envInt('STICKER_VIDEO_THREADS', 1, 1),
+        // En PC corre audio y WebP en paralelo por defecto; en Render (512MB) secuencial salvo override.
+        parallelAudio: process.env.STICKER_AUDIO_PARALELO !== undefined
+            ? process.env.STICKER_AUDIO_PARALELO === '1'
+            : ES_ENTORNO_PC,
+        videoThreads: envInt('STICKER_VIDEO_THREADS', ES_ENTORNO_PC ? 2 : 1, 1),
         calidad: process.env.STICKER_CALIDAD || null
     })
 });
@@ -1415,12 +1443,12 @@ async function startBot() {
         activeSock = null;
     }
 
-    // Crear socket con versión dinámica + tolerancia para Render
+    // Crear socket con versión dinámica y huella coherente con el sistema operativo
     const sock = makeWASocket({
         auth: authState,
         printQRInTerminal: false,
         logger: pino({ level: process.env.BAILEYS_LOG_LEVEL || 'silent' }),
-        browser: Browsers.macOS('Chrome'),
+        browser: process.platform === 'win32' ? Browsers.windows('Chrome') : Browsers.ubuntu('Chrome'),
         version: waVersion,
         connectTimeoutMs: 120000,
         keepAliveIntervalMs: 30000,
@@ -1509,6 +1537,8 @@ async function startBot() {
         if (connection === 'open') {
             console.log('✅ BOT CONECTADO');
             botState.isConnected = true;
+            botState.authPaused = false;
+            limpiarPausaAuth(AUTH_PAUSED_PATH);
             botState.pairingCode = null;
             botState.qrDataUrl = null;
             botState.qrAt = 0;
@@ -1543,7 +1573,7 @@ async function startBot() {
                                     await db.sumarMonedas(s.seller_id, s.current_bid);
                                     await db.agregarItem(s.highest_bidder_id, s.item_name, 1);
                                     if (s.chat_id) {
-                                        sock.sendMessage(s.chat_id, {
+                                        enviarConCola(sock, s.chat_id, {
                                             text: `*Subasta finalizada*\nObjeto: *${s.item_name.toUpperCase()}*\nGanador: @${s.highest_bidder_id.split('@')[0]}\nPrecio final: *${s.current_bid}* diky`,
                                             mentions: [s.highest_bidder_id]
                                         }).catch(() => { });
@@ -1551,13 +1581,13 @@ async function startBot() {
                                 } else {
                                     await db.agregarItem(s.seller_id, s.item_name, 1);
                                     if (s.chat_id) {
-                                        sock.sendMessage(s.chat_id, { text: `La subasta #${s.id} (*${s.item_name}*) se canceló: el ganador (@${s.highest_bidder_id.split('@')[0]}) no tenía dinero. Objeto devuelto al vendedor.`, mentions: [s.highest_bidder_id] }).catch(() => { });
+                                        enviarConCola(sock, s.chat_id, { text: `La subasta #${s.id} (*${s.item_name}*) se canceló: el ganador (@${s.highest_bidder_id.split('@')[0]}) no tenía dinero. Objeto devuelto al vendedor.`, mentions: [s.highest_bidder_id] }).catch(() => { });
                                     }
                                 }
                             } else {
                                 await db.agregarItem(s.seller_id, s.item_name, 1);
                                 if (s.chat_id) {
-                                    sock.sendMessage(s.chat_id, { text: `La subasta #${s.id} (*${s.item_name}*) terminó sin ofertas. Objeto devuelto al vendedor.` }).catch(() => { });
+                                    enviarConCola(sock, s.chat_id, { text: `La subasta #${s.id} (*${s.item_name}*) terminó sin ofertas. Objeto devuelto al vendedor.` }).catch(() => { });
                                 }
                             }
                         }
@@ -1573,7 +1603,7 @@ async function startBot() {
                     const vencidos = await db.recordatoriosVencidos(Date.now(), 10);
                     for (const r of vencidos) {
                         if (!r.chat_id) continue;
-                        await sock.sendMessage(r.chat_id, {
+                        await enviarConCola(sock, r.chat_id, {
                             text: `Recordatorio\n@${(r.user_id || '').split('@')[0]}: ${r.texto}`,
                             mentions: r.user_id ? [r.user_id] : []
                         }).catch(() => { });
@@ -1635,6 +1665,12 @@ async function startBot() {
                 } else if (authDecision.shouldStop) {
                     console.log(`⛔ ${authDecision.status}`);
                     botState.status = authDecision.status;
+                    botState.authPaused = true;
+                    escribirPausaAuth(AUTH_PAUSED_PATH, {
+                        code,
+                        reason: authDecision.reason,
+                        status: authDecision.status
+                    });
                     return;
                 } else {
                     console.log(`⚠️ Desconexión auth: ${authDecision.status}`);
@@ -2068,7 +2104,7 @@ async function procesarMensaje(sock, msg) {
             if (botState.afkCache.has(sender)) {
                 botState.afkCache.delete(sender);
                 db.clearAFK(sender).catch(() => {});
-                sock.sendMessage(chatId, {
+                enviarConCola(sock, chatId, {
                     text: `@${sender.split('@')[0]} volvió. Ya no está AFK.`,
                     mentions: [sender]
                 }).catch(() => {});
@@ -2095,7 +2131,7 @@ async function procesarMensaje(sock, msg) {
                         lineas.push(`@${j.split('@')[0]} está AFK (hace ~${mins} min).\nMotivo: ${motivo || 'sin motivo'}`);
                     }
                     if (lineas.length > 0) {
-                        await sock.sendMessage(chatId, { text: lineas.join('\n\n'), mentions: ausentes });
+                        await enviarConCola(sock, chatId, { text: lineas.join('\n\n'), mentions: ausentes });
                     }
                 })().catch(() => {});
             }
@@ -2160,6 +2196,11 @@ async function procesarMensaje(sock, msg) {
         const isGlobalAdmin = ADMIN_NUMBERS_CLEAN.some(adminClean =>
             senderClean.includes(adminClean) || adminClean.includes(senderClean)
         );
+        // Modo Solo Grupos + Admin: evita responder DMs fríos de desconocidos (reportes / error 463).
+        if (!permitirMensajePrivado({ isGroup, isGlobalAdmin, fromMe: !!msg.key?.fromMe, allowPublicDm: ALLOW_PUBLIC_DM })) {
+            antiBanGuard.registrarDmBloqueado();
+            return;
+        }
         let isAdmin = isGlobalAdmin;
 
         if (isCommand && isGroup && !isAdmin) {
@@ -2328,7 +2369,7 @@ async function procesarMensaje(sock, msg) {
                             const enviado = await enviarAvisoInmediato(
                                 sock, chatId, msg,
                                 textoAvisoSticker({ comando: start, segundos: stickerWait }),
-                                { pausaGlobal }
+                                { pausaGlobal, antiBanGuard }
                             );
                             if (enviado) {
                                 verificarCooldown(sender, avisoKey, AVISO_STICKER_COOLDOWN_MS);
@@ -2346,7 +2387,7 @@ async function procesarMensaje(sock, msg) {
                             const enviado = await enviarAvisoInmediato(
                                 sock, chatId, msg,
                                 textoAvisoSticker({ comando: start, segundos: stickerGlobalWait }),
-                                { pausaGlobal }
+                                { pausaGlobal, antiBanGuard }
                             );
                             if (enviado) {
                                 verificarCooldown(sender, avisoKey, AVISO_STICKER_COOLDOWN_MS);
@@ -2369,7 +2410,7 @@ async function procesarMensaje(sock, msg) {
                                 const enviado = await enviarAvisoInmediato(
                                     sock, chatId, msg,
                                     textoAvisoGrupo({ segundos: restantes }),
-                                    { pausaGlobal }
+                                    { pausaGlobal, antiBanGuard }
                                 );
                                 if (enviado) {
                                     verificarCooldown(chatId, 'sticker-group-notice', AVISO_STICKER_COOLDOWN_MS);
@@ -2405,7 +2446,7 @@ async function procesarMensaje(sock, msg) {
                     const active = groupConfig.active;
 
                     if (!active && !isAdmin) {
-                        return sock.sendMessage(chatId, {
+                        return enviarConCola(sock, chatId, {
                             text: 'El bot no está activado en este grupo.\nUn administrador debe escribir !bot on para activarlo.'
                         }, { quoted: msg });
                     }
@@ -2589,7 +2630,7 @@ async function procesarMensaje(sock, msg) {
 
                 const extras = {
                     start, cmd, txt, args, sender, pushName, isGroup, isAdmin, isGlobalAdmin,
-                    botState, db, delay, FFMPEG_PATH, ADMIN_NUM,
+                    botState, db, delay, FFMPEG_PATH, ADMIN_NUM, antiBanGuard,
                     traducirConCache, convertirAWebp, extraerAudioSticker, prepararAudioParaSticker, downloadMediaMessage,
                     stickerPool,
                     limpiarCachePostSticker,
@@ -2611,7 +2652,7 @@ async function procesarMensaje(sock, msg) {
                 if (isHeavy) {
                     const gotSlot = await esperarSlotHeavy();
                     if (!gotSlot) {
-                        return sock.sendMessage(chatId, { text: 'Hay muchas tareas en espera. Intenta en unos segundos.' }, { quoted: msg });
+                        return enviarConCola(sock, chatId, { text: 'Hay muchas tareas en espera. Intenta en unos segundos.' }, { quoted: msg });
                     }
                 }
 
