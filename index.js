@@ -774,6 +774,7 @@ const botState = {
     lastDisconnectAt: 0,
     status: 'Iniciando...',
     isConnected: false,
+    privadoActivo: ALLOW_PUBLIC_DM,
     startTime: Date.now(),
     msgCount: 0,
     juegos: {},       // Para trivias y ahorcado (se limpian al terminar)
@@ -1197,6 +1198,7 @@ async function dashboardHandler(req, res) {
             ok: true,
             connected: botState.isConnected,
             authPaused: !!botState.authPaused,
+            privadoActivo: !!botState.privadoActivo,
             instancia: {
                 id: botState.instanceId,
                 servicio: process.env.RENDER_SERVICE_ID || os.hostname(),
@@ -2096,6 +2098,25 @@ async function procesarMensaje(sock, msg) {
         const cleanTxt = txt.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[.,]$/, "");
         let cmd = cleanTxt;
         const isCommand = cmd.startsWith('!');
+        const cleanNumber = (n) => (n || '').split('@')[0].split(':')[0].replace(/\D/g, '');
+        const senderClean = cleanNumber(sender);
+        const botNumClean = cleanNumber(sock.user?.id || BOT_NUMBER || '');
+        const esNumeroVinculado = Boolean(
+            msg.key?.fromMe
+            || (botNumClean.length >= 7 && senderClean === botNumClean)
+        );
+        const cmdInicio = isCommand ? cmd.split(' ')[0] : '';
+        // Por defecto ignora en silencio TODO al privado (ni DB, ni leído, ni respuesta);
+        // solo el número vinculado del bot puede activar/desactivar con `!privado on/off`.
+        if (!permitirMensajePrivado({
+            isGroup,
+            esNumeroVinculado,
+            esComandoPrivado: cmdInicio === '!privado',
+            privadoActivo: !!botState.privadoActivo
+        })) {
+            antiBanGuard.registrarDmBloqueado();
+            return;
+        }
         const juegoActivo = botState.juegos[chatId];
 
         // --- AFK + ACTIVIDAD (solo grupos, sin costo por mensaje) ---
@@ -2190,17 +2211,9 @@ async function procesarMensaje(sock, msg) {
         if (!isCommand && !participaEnJuego && !isGroup) return;
 
         // --- SETUP DE PRIVILEGIOS (solo para comandos) ---
-        const cleanNumber = (n) => (n || '').split('@')[0].replace(/\D/g, '');
-        const senderClean = cleanNumber(sender);
-
         const isGlobalAdmin = ADMIN_NUMBERS_CLEAN.some(adminClean =>
             senderClean.includes(adminClean) || adminClean.includes(senderClean)
         );
-        // Modo Solo Grupos + Admin: evita responder DMs fríos de desconocidos (reportes / error 463).
-        if (!permitirMensajePrivado({ isGroup, isGlobalAdmin, fromMe: !!msg.key?.fromMe, allowPublicDm: ALLOW_PUBLIC_DM })) {
-            antiBanGuard.registrarDmBloqueado();
-            return;
-        }
         let isAdmin = isGlobalAdmin;
 
         if (isCommand && isGroup && !isAdmin) {
@@ -2276,6 +2289,7 @@ async function procesarMensaje(sock, msg) {
 
         if (isCommand) {
             const start = cmd.split(' ')[0];
+            if (start === '!privado' && !esNumeroVinculado) return;
             // 🔍 DEBUG LOG — Eliminar cuando todo funcione
             if (VERBOSE_LOGS) console.log(`[CMD] ${start} | sender=${sender} | isGlobalAdmin=${isGlobalAdmin} | isGroup=${isGroup} | chatId=${chatId?.slice(-10)}`);
             // 🛡️ ANTI-DUPLICADO: mismo remitente + mismo comando + mismo texto
@@ -2315,7 +2329,7 @@ async function procesarMensaje(sock, msg) {
                 '!patear', '!celebrar', '!aburrido', '!risa', '!smug', '!stare',
                 '!tag', '!reglas', '!setreglas', '!borrareglas', '!kick', '!adm', '!promover', '!bot', '!bienvenida', '!setbienvenida', '!despedida', '!setdespedida', '!setportada', '!setsticker', '!news', '!broadcast', '!anuncio', '!sorteo', '!rifa',
                 '!tienda', '!comprar', '!vender', '!inventario', '!mejor', '!bounty', '!regalar', '!regalaritem', '!dar',
-                '!antispam', '!mododios', '!remoto', '!autoadmin', '!antifarma', '!reacciones',
+                '!antispam', '!mododios', '!remoto', '!autoadmin', '!antifarma', '!reacciones', '!privado',
                 '!prestigio', '!loteria', '!clase', '!trivia', '!daily', '!w', '!slut', '!robar', '!canjear',
                 '!subastar', '!subastas', '!ofertar',
                 '!waifus', '!mascotas', '!alimentar', '!casar', '!proponer', '!logros', '!tareas',
@@ -2338,7 +2352,7 @@ async function procesarMensaje(sock, msg) {
                 const args = txt.split(' ').slice(1);
                 const sockProxy = crearSockProxy(sock, { queueSend: false, permitirReacciones: false, comando: start });
                 const extras = {
-                    start, cmd, txt, args, sender, pushName, isGroup, isAdmin, isGlobalAdmin,
+                    start, cmd, txt, args, sender, pushName, isGroup, isAdmin, isGlobalAdmin, esNumeroVinculado,
                     botState, db, delay, FFMPEG_PATH, ADMIN_NUM,
                     traducirConCache, convertirAWebp, extraerAudioSticker, prepararAudioParaSticker, downloadMediaMessage,
                     quotedMsgId, quotedParticipant, msgType,
@@ -2428,7 +2442,7 @@ async function procesarMensaje(sock, msg) {
             }
 
             // --- COOLDOWN GLOBAL (anti-spam / anti rate-limit de WhatsApp) ---
-            const cooldownMs = isAdmin ? 0 : 300;
+            const cooldownMs = (isAdmin || esNumeroVinculado) ? 0 : 300;
             if (cooldownMs > 0) {
                 const globalWait = verificarCooldown(sender, 'global', cooldownMs);
                 if (globalWait > 0) {
@@ -2441,7 +2455,7 @@ async function procesarMensaje(sock, msg) {
 
                 // 1. ¿Grupo Activo? (Optimizado con caché combinada)
                 let groupConfig = { active: null, ai: { activado: false } };
-                if (isGroup && !['!ping', '!bot'].includes(start)) {
+                if (isGroup && !['!ping', '!bot', '!privado'].includes(start)) {
                     groupConfig = await obtenerConfigGrupo(chatId);
                     const active = groupConfig.active;
 
@@ -2474,7 +2488,7 @@ async function procesarMensaje(sock, msg) {
 
                 // 3. Modo Admin (Restricción)
                 const isModoAdminActivo = groupConf ? groupConf.modo_admin === 1 : (botState.modoAdmin[chatId] || false);
-                if (isGroup && isModoAdminActivo && !isAdmin) {
+                if (isGroup && isModoAdminActivo && !isAdmin && !(start === '!privado' && esNumeroVinculado)) {
                     if (VERBOSE_LOGS) console.log(`[SILENT] ${start} ignorado: modo admin activo y sender no es admin`);
                     return;
                 }
@@ -2486,7 +2500,7 @@ async function procesarMensaje(sock, msg) {
                         '!manga', '!leer', '!catalogo', '!buscar', '!recomanga', '!parar', '!setmanga',
                         '!bot', '!adm', '!menu', '!menu2', '!help', '!ping'
                     ];
-                    if (!mangaAllowed.includes(start)) {
+                    if (!mangaAllowed.includes(start) && !(start === '!privado' && esNumeroVinculado)) {
                         if (VERBOSE_LOGS) console.log(`[SILENT] ${start} ignorado: modo manga activo`);
                         return; // Silenciosamente ignorar
                     }
@@ -2499,7 +2513,7 @@ async function procesarMensaje(sock, msg) {
                 // --- SISTEMA ANTI-SPAM (NUEVO - PER GRUPO) ---
                 // !s y !sticker quedan exentos para poder crear stickers sin límite
                 const isAntiSpamActivo = groupConf ? groupConf.antispam === 1 : botState.antiSpam.active;
-                if (isAntiSpamActivo && !isAdmin && !esStickerIlimitado) {
+                if (isAntiSpamActivo && !isAdmin && !esNumeroVinculado && !esStickerIlimitado) {
                     const ahora = Date.now();
                     let stats = botState.antiSpam.tracker.get(sender);
 
@@ -2629,7 +2643,7 @@ async function procesarMensaje(sock, msg) {
                 const sockProxy = crearSockProxy(sock, { queueSend: true, permitirReacciones: reaccionesGrupoActivas, comando: start });
 
                 const extras = {
-                    start, cmd, txt, args, sender, pushName, isGroup, isAdmin, isGlobalAdmin,
+                    start, cmd, txt, args, sender, pushName, isGroup, isAdmin, isGlobalAdmin, esNumeroVinculado,
                     botState, db, delay, FFMPEG_PATH, ADMIN_NUM, antiBanGuard,
                     traducirConCache, convertirAWebp, extraerAudioSticker, prepararAudioParaSticker, downloadMediaMessage,
                     stickerPool,

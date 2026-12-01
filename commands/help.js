@@ -626,6 +626,13 @@ const helpData = {
         args: 'ID de grupo + acción',
         cooldown: 'Ninguno (solo dueño)'
     },
+    '!privado': {
+        desc: 'Activa o desactiva comandos al privado. Por defecto está APAGADO (ignora todo en silencio); solo puede usarlo el número vinculado del bot.',
+        usage: '!privado [on|off]',
+        ejemplo: '!privado\n!privado on\n!privado off',
+        args: 'on / off (opcional)',
+        cooldown: 'Ninguno (solo número vinculado)'
+    },
     '!autoadmin': {
         desc: 'El bot intenta hacerse admin a sí mismo. Solo funciona si WhatsApp lo permite; si no, un admin debe promoverlo a mano una vez.',
         usage: '!autoadmin',

@@ -88,10 +88,16 @@ function calcularTypingMs(texto, { rnd = Math.random, lento = false } = {}) {
     return lento ? Math.min(3000, Math.round(total * 1.5)) : total;
 }
 
-function permitirMensajePrivado({ isGroup = false, isGlobalAdmin = false, fromMe = false, allowPublicDm = false } = {}) {
+function permitirMensajePrivado({
+    isGroup = false,
+    esNumeroVinculado = false,
+    esComandoPrivado = false,
+    privadoActivo = false
+} = {}) {
     if (isGroup) return true;
-    if (isGlobalAdmin || fromMe) return true;
-    return !!allowPublicDm;
+    // El comando especial !privado solo lo puede ejecutar el número vinculado del bot.
+    if (esComandoPrivado) return !!esNumeroVinculado;
+    return !!privadoActivo;
 }
 
 function crearPresupuestoCuenta(opts = {}) {

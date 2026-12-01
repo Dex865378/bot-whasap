@@ -53,13 +53,39 @@ const ROOT = path.join(__dirname, '..');
         assert.ok(src.includes('ES_ENTORNO_PC'), 'debe detectar entorno PC para usar hilos/paralelismo locales');
     });
 
-    // --- Solución 2: cerrar fugas fuera de cola, DMs fríos, !kick/!promover/!tag ---
-    await probar('permitirMensajePrivado bloquea DMs fríos de desconocidos por defecto y deja pasar admin/grupos', () => {
-        assert.strictEqual(permitirMensajePrivado({ isGroup: true, isGlobalAdmin: false }), true);
-        assert.strictEqual(permitirMensajePrivado({ isGroup: false, isGlobalAdmin: true }), true);
-        assert.strictEqual(permitirMensajePrivado({ isGroup: false, isGlobalAdmin: false, fromMe: true }), true);
-        assert.strictEqual(permitirMensajePrivado({ isGroup: false, isGlobalAdmin: false, allowPublicDm: false }), false);
-        assert.strictEqual(permitirMensajePrivado({ isGroup: false, isGlobalAdmin: false, allowPublicDm: true }), true);
+    // --- Solución 2: cerrar fugas fuera de cola, DMs fríos, !privado, !kick/!promover/!tag ---
+    await probar('permitirMensajePrivado ignora TODO al privado por defecto; solo el número vinculado puede usar !privado', () => {
+        assert.strictEqual(permitirMensajePrivado({ isGroup: true, privadoActivo: false }), true);
+        assert.strictEqual(permitirMensajePrivado({ isGroup: false, esNumeroVinculado: false, esComandoPrivado: false, privadoActivo: false }), false);
+        assert.strictEqual(permitirMensajePrivado({ isGroup: false, esNumeroVinculado: true, esComandoPrivado: false, privadoActivo: false }), false, 'por defecto ignora incluso otros comandos en privado hasta activar !privado on');
+        assert.strictEqual(permitirMensajePrivado({ isGroup: false, esNumeroVinculado: false, esComandoPrivado: true, privadoActivo: false }), false, 'ajeno no puede usar !privado');
+        assert.strictEqual(permitirMensajePrivado({ isGroup: false, esNumeroVinculado: true, esComandoPrivado: true, privadoActivo: false }), true, 'solo el número vinculado puede ejecutar !privado');
+        assert.strictEqual(permitirMensajePrivado({ isGroup: false, esNumeroVinculado: false, esComandoPrivado: false, privadoActivo: true }), true, 'con !privado on activo sí responde al privado');
+    });
+
+    await probar('!privado solo responde al número vinculado y alterna botState.privadoActivo', async () => {
+        const enviados = [];
+        const sock = { sendMessage: async (_jid, c) => { enviados.push(c); } };
+        const botState = { privadoActivo: false };
+        // Un tercero intenta activarlo: silencio total, estado intacto
+        await settingsCmd.execute(sock, 'otro@s.whatsapp.net', { key: { id: 'D1', fromMe: false } }, ['on'], {
+            start: '!privado', isGroup: false, isAdmin: false, isGlobalAdmin: true, esNumeroVinculado: false, db: {}, botState
+        });
+        assert.strictEqual(botState.privadoActivo, false, 'tercero no puede activar privado');
+        assert.strictEqual(enviados.length, 0, 'no debe responder nada a un tercero');
+
+        // El número vinculado activa y desactiva
+        await settingsCmd.execute(sock, 'bot@s.whatsapp.net', { key: { id: 'D2', fromMe: true } }, ['on'], {
+            start: '!privado', isGroup: false, isAdmin: true, isGlobalAdmin: true, esNumeroVinculado: true, db: {}, botState
+        });
+        assert.strictEqual(botState.privadoActivo, true, 'número vinculado activa privado');
+        assert.strictEqual(enviados.length, 1);
+
+        await settingsCmd.execute(sock, 'bot@s.whatsapp.net', { key: { id: 'D3', fromMe: true } }, ['off'], {
+            start: '!privado', isGroup: false, isAdmin: true, isGlobalAdmin: true, esNumeroVinculado: true, db: {}, botState
+        });
+        assert.strictEqual(botState.privadoActivo, false, 'número vinculado desactiva privado');
+        assert.strictEqual(enviados.length, 2);
     });
 
     await probar('index.js enruta bienvenidas, despedidas, subastas, recordatorios y AFK por colaSalida y aplica DM guard', () => {

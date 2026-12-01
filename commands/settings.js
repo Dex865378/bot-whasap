@@ -16,9 +16,33 @@ async function refreshGroupCache(db, botState, chatId) {
 module.exports = {
     name: 'settings',
     isMultiple: true,
-    names: ['!bienvenida', '!setbienvenida', '!despedida', '!setdespedida', '!adm', '!bot', '!reglas', '!setreglas', '!borrareglas', '!tag', '!antispam', '!mododios', '!sincronizar', '!modomanga', '!manga', '!remoto', '!autoadmin', '!antifarma'],
+    names: ['!bienvenida', '!setbienvenida', '!despedida', '!setdespedida', '!adm', '!bot', '!reglas', '!setreglas', '!borrareglas', '!tag', '!antispam', '!mododios', '!sincronizar', '!modomanga', '!manga', '!remoto', '!autoadmin', '!antifarma', '!privado'],
     async execute(sock, chatId, msg, args, extras) {
-        const { start, isGroup, isAdmin, isGlobalAdmin, db, botState, sender } = extras;
+        const { start, isGroup, isAdmin, isGlobalAdmin, esNumeroVinculado, db, botState, sender } = extras;
+
+        // !privado [on|off] — SOLO el número vinculado del bot puede habilitar/deshabilitar
+        // respuestas al privado. Cualquier otro usuario queda ignorado en silencio.
+        if (start === '!privado') {
+            if (!esNumeroVinculado) return;
+            const modo = (args[0] || '').toLowerCase();
+            if (modo === 'on') {
+                botState.privadoActivo = true;
+                return sock.sendMessage(chatId, {
+                    text: '🔓 Comandos al privado *ACTIVADOS*.\nUsa *!privado off* cuando termines para volver al modo seguro.'
+                }, { quoted: msg });
+            }
+            if (modo === 'off') {
+                botState.privadoActivo = false;
+                return sock.sendMessage(chatId, {
+                    text: '🔒 Comandos al privado *DESACTIVADOS* (modo seguro).\nEl bot ignorará en silencio todos los comandos al privado.'
+                }, { quoted: msg });
+            }
+            const estado = botState.privadoActivo ? 'ACTIVO 🔓' : 'APAGADO 🔒 (por defecto)';
+            return sock.sendMessage(chatId, {
+                text: `🔒 *Comandos al privado:* ${estado}\n• *!privado on* — activar respuestas al privado\n• *!privado off* — ignorar todos los comandos al privado`
+            }, { quoted: msg });
+        }
+
         if (!isGroup && !isGlobalAdmin) return sock.sendMessage(chatId, { text: 'Este comando solo funciona en grupos.' }, { quoted: msg });
 
         // !remoto — control remoto del dueño POR PRIVADO (o en grupo).
