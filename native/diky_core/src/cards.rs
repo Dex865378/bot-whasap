@@ -9,6 +9,8 @@ use resvg::usvg::{self, fontdb};
 
 static FONT_DB: OnceLock<Arc<fontdb::Database>> = OnceLock::new();
 
+const FONT_STACK: &str = "Segoe UI, Noto Sans, DejaVu Sans, Segoe UI Symbol, Cambria Math, Yu Gothic, Microsoft YaHei, Malgun Gothic, Arial, sans-serif";
+
 fn get_font_db() -> Arc<fontdb::Database> {
     FONT_DB
         .get_or_init(|| {
@@ -16,10 +18,26 @@ fn get_font_db() -> Arc<fontdb::Database> {
             let candidates = [
                 r"C:\Windows\Fonts\segoeui.ttf",
                 r"C:\Windows\Fonts\segoeuib.ttf",
+                r"C:\Windows\Fonts\seguisb.ttf",
                 r"C:\Windows\Fonts\arial.ttf",
                 r"C:\Windows\Fonts\arialbd.ttf",
+                r"C:\Windows\Fonts\seguisym.ttf",
+                r"C:\Windows\Fonts\cambria.ttc",
+                r"C:\Windows\Fonts\YuGothR.ttc",
+                r"C:\Windows\Fonts\msgothic.ttc",
+                r"C:\Windows\Fonts\malgun.ttf",
+                r"C:\Windows\Fonts\msyh.ttc",
+                r"C:\Windows\Fonts\DejaVuSans.ttf",
+                r"C:\Windows\Fonts\DejaVuSans-Bold.ttf",
+                r"C:\Windows\Fonts\DejaVuMathTeXGyre.ttf",
+                r"C:\Windows\Fonts\NotoSans-Regular.ttf",
+                r"C:\Windows\Fonts\NotoSans-Bold.ttf",
+                r"C:\Windows\Fonts\NotoSansArabic-Regular.ttf",
+                r"C:\Windows\Fonts\NotoSansHebrew-Regular.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+                "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
             ];
             let mut loaded = 0usize;
             for p in candidates {
@@ -50,6 +68,52 @@ pub fn render_svg_a_png(svg: &str) -> Option<Vec<u8>> {
     pixmap.encode_png().ok()
 }
 
+pub fn render_meme_overlay_rgba(w: u32, h: u32, top: &str, bottom: &str) -> Option<Vec<u8>> {
+    if w == 0 || h == 0 {
+        return None;
+    }
+    let top_clean = xml_escape(&normalizar_texto_card(top, 42, "").to_uppercase());
+    let bot_clean = xml_escape(&normalizar_texto_card(bottom, 42, "").to_uppercase());
+    if top_clean.is_empty() && bot_clean.is_empty() {
+        return None;
+    }
+
+    let min_dim = w.min(h) as f32;
+    let font_size = (min_dim * 0.105).clamp(20.0, 56.0);
+    let stroke_w = (font_size * 0.14).clamp(2.5, 8.0);
+    let cx = w as f32 / 2.0;
+    let top_y = (font_size * 1.15).max(24.0);
+    let bot_y = (h as f32 - font_size * 0.42).max(top_y + 10.0);
+
+    let mut svg = String::with_capacity(1024);
+    let _ = write!(
+        svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">"##
+    );
+    if !top_clean.is_empty() {
+        let _ = write!(
+            svg,
+            r##"<text x="{cx}" y="{top_y}" text-anchor="middle" font-family="{FONT_STACK}" font-size="{font_size:.1}" font-weight="900" fill="#ffffff" stroke="#000000" stroke-width="{stroke_w:.1}" paint-order="stroke" stroke-linejoin="round">{top_clean}</text>"##
+        );
+    }
+    if !bot_clean.is_empty() {
+        let _ = write!(
+            svg,
+            r##"<text x="{cx}" y="{bot_y}" text-anchor="middle" font-family="{FONT_STACK}" font-size="{font_size:.1}" font-weight="900" fill="#ffffff" stroke="#000000" stroke-width="{stroke_w:.1}" paint-order="stroke" stroke-linejoin="round">{bot_clean}</text>"##
+        );
+    }
+    svg.push_str("</svg>");
+
+    let mut opts = usvg::Options::default();
+    opts.fontdb = get_font_db();
+    opts.font_family = "Segoe UI".to_string();
+
+    let tree = usvg::Tree::from_str(&svg, &opts).ok()?;
+    let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
+    resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());
+    Some(pixmap.take())
+}
+
 fn xml_escape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     for ch in s.chars() {
@@ -66,6 +130,194 @@ fn xml_escape(s: &str) -> String {
     out
 }
 
+fn map_math_alphanumeric(cp: u32) -> Option<char> {
+    match cp {
+        // Explicit holes in Unicode Mathematical Alphanumeric Symbols (Letterlike block U+21xx)
+        0x2102 => Some('C'),
+        0x210A => Some('g'),
+        0x210B | 0x210C | 0x210D => Some('H'),
+        0x210E | 0x210F => Some('h'),
+        0x2110 | 0x2111 => Some('I'),
+        0x2112 | 0x2113 => Some('L'),
+        0x2115 => Some('N'),
+        0x2119 => Some('P'),
+        0x211A => Some('Q'),
+        0x211B | 0x211C | 0x211D => Some('R'),
+        0x2124 => Some('Z'),
+        0x2128 => Some('Z'),
+        0x212C => Some('B'),
+        0x212D => Some('C'),
+        0x212F => Some('e'),
+        0x2130 => Some('E'),
+        0x2131 => Some('F'),
+        0x2133 => Some('M'),
+        0x2134 => Some('o'),
+        // Bold / Italic / Bold-Italic / Script / Fraktur / Double-struck / Sans / Monospace A-Z & a-z
+        0x1D400..=0x1D6A3 => {
+            let offset = cp - 0x1D400;
+            let in_style = offset % 52;
+            let ch = if in_style < 26 {
+                (b'A' + in_style as u8) as char
+            } else {
+                (b'a' + (in_style - 26) as u8) as char
+            };
+            Some(ch)
+        }
+        // Mathematical Bold / Double-Struck / Sans / Sans-Bold / Monospace digits 0-9
+        0x1D7CE..=0x1D7FF => {
+            let digit = (cp - 0x1D7CE) % 10;
+            Some((b'0' + digit as u8) as char)
+        }
+        // Fullwidth ASCII variants U+FF01..=U+FF5E
+        0xFF01..=0xFF5E => char::from_u32(cp - 0xFF01 + 0x21),
+        // Small Caps common Latin subset
+        0x1D00 => Some('A'),
+        0x1D04 => Some('C'),
+        0x1D05 => Some('D'),
+        0x1D07 => Some('E'),
+        0xA730 => Some('F'),
+        0x0262 => Some('G'),
+        0x029C => Some('H'),
+        0x026A => Some('I'),
+        0x1D0A => Some('J'),
+        0x1D0B => Some('K'),
+        0x029F => Some('L'),
+        0x1D0D => Some('M'),
+        0x0274 => Some('N'),
+        0x1D0F => Some('O'),
+        0x1D18 => Some('P'),
+        0xA7AF => Some('Q'),
+        0x0280 => Some('R'),
+        0xA731 => Some('S'),
+        0x1D1B => Some('T'),
+        0x1D1C => Some('U'),
+        0x1D20 => Some('V'),
+        0x1D21 => Some('W'),
+        0x028F => Some('Y'),
+        0x1D22 => Some('Z'),
+        // Circled / Negative Circled / Parenthesized A-Z, a-z, 1-9
+        0x24B6..=0x24CF => Some((b'A' + (cp - 0x24B6) as u8) as char),
+        0x24D0..=0x24E9 => Some((b'a' + (cp - 0x24D0) as u8) as char),
+        0x2460..=0x2468 => Some((b'1' + (cp - 0x2460) as u8) as char),
+        0x24EA => Some('0'),
+        0x1F130..=0x1F149 => Some((b'A' + (cp - 0x1F130) as u8) as char),
+        0x1F150..=0x1F169 => Some((b'A' + (cp - 0x1F150) as u8) as char),
+        0x1F170..=0x1F189 => Some((b'A' + (cp - 0x1F170) as u8) as char),
+        _ => None,
+    }
+}
+
+#[inline]
+fn is_supported_card_char(ch: char) -> bool {
+    let cp = ch as u32;
+    if ch.is_ascii() {
+        return !ch.is_control();
+    }
+    // Latin-1 + Latin Extended + Greek + Cyrillic + Arabic + Hebrew + CJK + Kana + Hangul
+    matches!(
+        cp,
+        0x00A0..=0x024F
+            | 0x0370..=0x03FF
+            | 0x0400..=0x04FF
+            | 0x0590..=0x06FF
+            | 0x2010..=0x2027
+            | 0x2030..=0x203A
+            | 0x20AC
+            | 0x2190..=0x21FF
+            | 0x25A0..=0x2606
+            | 0x2713..=0x2728
+            | 0x3000..=0x30FF
+            | 0x3130..=0x318F
+            | 0x4E00..=0x9FFF
+            | 0xAC00..=0xD7AF
+    )
+}
+
+/// Normaliza nombres decorados (fuentes Unicode raras, fullwidth, Zalgo, emojis sin soporte SVG)
+/// para evitar cuadritos (`□□□`) al renderizar PNGs con resvg.
+pub fn normalizar_texto_card(s: &str, max_chars: usize, fallback: &str) -> String {
+    let no_emoji = crate::text::quitar_emojis(s);
+    let src = if no_emoji.is_empty() { s } else { no_emoji.as_str() };
+
+    let mut out = String::with_capacity(src.len());
+    let mut prev_space = false;
+    let mut combining_run = 0u8;
+
+    for ch in src.chars() {
+        let cp = ch as u32;
+        if cp == 0xFE0E || cp == 0xFE0F || cp == 0x200D || (0x200B..=0x200F).contains(&cp) || cp == 0xFEFF {
+            continue;
+        }
+        // Limitar marcas combinantes (Zalgo) a 1 si es latín estándar
+        if (0x0300..=0x036F).contains(&cp) || (0x1AB0..=0x1AFF).contains(&cp) || (0xFE20..=0xFE2F).contains(&cp) {
+            combining_run = combining_run.saturating_add(1);
+            if combining_run <= 1 && cp <= 0x036F && !out.is_empty() {
+                out.push(ch);
+            }
+            continue;
+        }
+        combining_run = 0;
+
+        let mapped = map_math_alphanumeric(cp).unwrap_or(ch);
+        if mapped.is_whitespace() {
+            if !prev_space && !out.is_empty() {
+                out.push(' ');
+                prev_space = true;
+            }
+            continue;
+        }
+        if is_supported_card_char(mapped) {
+            out.push(mapped);
+            prev_space = false;
+        }
+    }
+
+    let trimmed = out.trim();
+    if trimmed.is_empty() {
+        return fallback.to_string();
+    }
+    let count = trimmed.chars().count();
+    if count <= max_chars || max_chars == 0 {
+        trimmed.to_string()
+    } else {
+        let cut: String = trimmed.chars().take(max_chars.saturating_sub(3)).collect();
+        format!("{}...", cut.trim_end())
+    }
+}
+
+fn format_compact_u64(v: u64) -> String {
+    if v >= 1_000_000_000 {
+        format!("{:.1}B", v as f64 / 1_000_000_000.0).replace(".0B", "B")
+    } else if v >= 1_000_000 {
+        format!("{:.1}M", v as f64 / 1_000_000.0).replace(".0M", "M")
+    } else if v >= 10_000 {
+        format!("{:.1}K", v as f64 / 1_000.0).replace(".0K", "K")
+    } else {
+        v.to_string()
+    }
+}
+
+fn iniciales_nombre(s: &str) -> String {
+    let clean = normalizar_texto_card(s, 20, "D");
+    let mut parts = clean.split_whitespace();
+    let mut out = String::new();
+    if let Some(p1) = parts.next() {
+        if let Some(c) = p1.chars().next() {
+            out.extend(c.to_uppercase());
+        }
+    }
+    if let Some(p2) = parts.next() {
+        if let Some(c) = p2.chars().next() {
+            out.extend(c.to_uppercase());
+        }
+    }
+    if out.is_empty() {
+        "DK".to_string()
+    } else {
+        out
+    }
+}
+
 pub struct PerfilCardData<'a> {
     pub nombre: &'a str,
     pub rango: &'a str,
@@ -80,78 +332,527 @@ pub struct PerfilCardData<'a> {
     pub logros: &'a str,
 }
 
+fn paleta_rango(nivel: u32) -> (&'static str, &'static str, &'static str) {
+    if nivel >= 500 {
+        ("#f59e0b", "#ef4444", "#fde68a") // Deidad oro/carmesí
+    } else if nivel >= 300 {
+        ("#ec4899", "#8b5cf6", "#f9a8d4") // Sannin/Maestro magenta-violeta
+    } else if nivel >= 100 {
+        ("#38bdf8", "#818cf8", "#bae6fd") // Kage/Jonin cian-índigo
+    } else {
+        ("#10b981", "#38bdf8", "#a7f3d0") // Chunin/Genin esmeralda-cian
+    }
+}
+
 pub fn render_perfil_card_png(d: &PerfilCardData<'_>) -> Option<Vec<u8>> {
     let pct = if d.xp_max > 0 {
         ((d.xp as f64 / d.xp_max as f64) * 100.0).clamp(0.0, 100.0)
     } else {
         100.0
     };
-    let bar_w = (680.0 * (pct / 100.0)).round().max(10.0) as u32;
+    let bar_w = (700.0 * (pct / 100.0)).round().max(12.0) as u32;
+    let (acc1, acc2, acc_soft) = paleta_rango(d.nivel);
 
-    let nombre = xml_escape(d.nombre);
-    let rango = xml_escape(d.rango);
-    let clase = xml_escape(d.clase);
-    let win_rate = xml_escape(d.win_rate);
-    let mascota = xml_escape(d.mascota);
-    let logros = xml_escape(d.logros);
+    let nombre = xml_escape(&normalizar_texto_card(d.nombre, 26, "Jugador"));
+    let initials = xml_escape(&iniciales_nombre(d.nombre));
+    let rango = xml_escape(&normalizar_texto_card(d.rango, 24, "Estudiante"));
+    let clase = xml_escape(&normalizar_texto_card(d.clase, 18, "Novato"));
+    let win_rate = xml_escape(&normalizar_texto_card(d.win_rate, 10, "0.0"));
+    let mascota = xml_escape(&normalizar_texto_card(d.mascota, 18, "Ninguna"));
+    let logros_norm = normalizar_texto_card(d.logros, 64, "Sin logros todavia");
+    let monedas_str = format_compact_u64(d.monedas);
+    let nivel_txt = if d.nivel >= 9999 {
+        "MAX".to_string()
+    } else {
+        format!("LVL {}", d.nivel)
+    };
 
-    let mut svg = String::with_capacity(2400);
+    let logros_pills: Vec<String> = logros_norm
+        .split('|')
+        .map(|x| x.trim())
+        .filter(|x| !x.is_empty())
+        .take(4)
+        .map(|x| xml_escape(x))
+        .collect();
+
+    let mut svg = String::with_capacity(5000);
     let _ = write!(
         svg,
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="800" height="420" viewBox="0 0 800 420">
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="840" height="460" viewBox="0 0 840 460">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#0f172a"/>
-      <stop offset="100%" stop-color="#1e1b4b"/>
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#17153b"/>
     </linearGradient>
     <linearGradient id="accent" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#38bdf8"/>
-      <stop offset="100%" stop-color="#a855f7"/>
+      <stop offset="0%" stop-color="{acc1}"/>
+      <stop offset="100%" stop-color="{acc2}"/>
     </linearGradient>
+    <radialGradient id="glow1" cx="15%" cy="15%" r="55%">
+      <stop offset="0%" stop-color="{acc1}" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="{acc1}" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="glow2" cx="90%" cy="85%" r="50%">
+      <stop offset="0%" stop-color="{acc2}" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="{acc2}" stop-opacity="0"/>
+    </radialGradient>
   </defs>
-  <rect width="800" height="420" rx="24" fill="url(#bg)"/>
-  <rect x="18" y="18" width="764" height="384" rx="18" fill="#0b1120" fill-opacity="0.72" stroke="#334155" stroke-width="2"/>
-  <rect x="44" y="42" width="12" height="54" rx="6" fill="url(#accent)"/>
-  <text x="72" y="70" font-family="Segoe UI, Arial, sans-serif" font-size="30" font-weight="bold" fill="#f8fafc">{nombre}</text>
-  <text x="72" y="96" font-family="Segoe UI, Arial, sans-serif" font-size="17" fill="#94a3b8">{rango}  |  Clase: {clase}  |  Prestigio {prestigio}</text>
 
-  <rect x="618" y="46" width="136" height="42" rx="12" fill="#1e293b" stroke="#38bdf8" stroke-width="1.5"/>
-  <text x="686" y="73" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="bold" fill="#38bdf8">LVL {nivel}</text>
+  <rect width="840" height="460" rx="26" fill="url(#bg)"/>
+  <rect width="840" height="460" rx="26" fill="url(#glow1)"/>
+  <rect width="840" height="460" rx="26" fill="url(#glow2)"/>
+  <rect x="16" y="16" width="808" height="428" rx="20" fill="#0b1120" fill-opacity="0.78" stroke="#334155" stroke-width="1.5"/>
+  <rect x="16" y="16" width="808" height="6" rx="3" fill="url(#accent)"/>
 
-  <text x="60" y="142" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="bold" fill="#cbd5e1">EXPERIENCIA ({xp} / {xp_max} XP)</text>
-  <text x="740" y="142" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="15" font-weight="bold" fill="#38bdf8">{pct:.0}%</text>
-  <rect x="60" y="154" width="680" height="20" rx="10" fill="#1e293b"/>
-  <rect x="60" y="154" width="{bar_w}" height="20" rx="10" fill="url(#accent)"/>
+  <!-- Avatar badge -->
+  <circle cx="82" cy="84" r="34" fill="#111827" stroke="url(#accent)" stroke-width="3"/>
+  <text x="82" y="94" text-anchor="middle" font-family="{FONT_STACK}" font-size="24" font-weight="bold" fill="{acc_soft}">{initials}</text>
 
-  <rect x="60" y="202" width="212" height="88" rx="14" fill="#111827" stroke="#1e293b" stroke-width="1.5"/>
-  <text x="80" y="232" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#94a3b8">MONEDAS (DIKY)</text>
-  <text x="80" y="268" font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="bold" fill="#fbbf24">{monedas}</text>
+  <!-- Nombre y rango -->
+  <text x="132" y="76" font-family="{FONT_STACK}" font-size="30" font-weight="bold" fill="#f8fafc">{nombre}</text>
+  <rect x="132" y="90" width="142" height="24" rx="8" fill="#1e293b" stroke="{acc1}" stroke-opacity="0.55" stroke-width="1"/>
+  <text x="203" y="106" text-anchor="middle" font-family="{FONT_STACK}" font-size="13" font-weight="bold" fill="{acc_soft}">{rango}</text>
+  <text x="288" y="106" font-family="{FONT_STACK}" font-size="14" fill="#94a3b8">Clase: {clase}  |  Prestigio {prestigio}</text>
 
-  <rect x="294" y="202" width="212" height="88" rx="14" fill="#111827" stroke="#1e293b" stroke-width="1.5"/>
-  <text x="314" y="232" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#94a3b8">WIN RATE DUELOS</text>
-  <text x="314" y="268" font-family="Segoe UI, Arial, sans-serif" font-size="26" font-weight="bold" fill="#34d399">{win_rate}%</text>
+  <!-- Nivel pill -->
+  <rect x="652" y="54" width="138" height="48" rx="14" fill="#111827" stroke="url(#accent)" stroke-width="2"/>
+  <text x="721" y="85" text-anchor="middle" font-family="{FONT_STACK}" font-size="20" font-weight="bold" fill="{acc_soft}">{nivel_txt}</text>
 
-  <rect x="528" y="202" width="212" height="88" rx="14" fill="#111827" stroke="#1e293b" stroke-width="1.5"/>
-  <text x="548" y="232" font-family="Segoe UI, Arial, sans-serif" font-size="14" fill="#94a3b8">MASCOTA</text>
-  <text x="548" y="266" font-family="Segoe UI, Arial, sans-serif" font-size="20" font-weight="bold" fill="#f472b6">{mascota}</text>
+  <!-- Barra XP -->
+  <text x="50" y="156" font-family="{FONT_STACK}" font-size="13" font-weight="bold" fill="#94a3b8">PROGRESO DE NIVEL</text>
+  <text x="790" y="156" text-anchor="end" font-family="{FONT_STACK}" font-size="14" font-weight="bold" fill="{acc_soft}">{xp} / {xp_max} XP ({pct:.0}%)</text>
+  <rect x="50" y="168" width="740" height="20" rx="10" fill="#1e293b" stroke="#334155" stroke-width="1"/>
+  <rect x="50" y="168" width="{bar_w}" height="20" rx="10" fill="url(#accent)"/>
 
-  <rect x="60" y="312" width="680" height="58" rx="12" fill="#111827" stroke="#1e293b" stroke-width="1.5"/>
-  <text x="80" y="347" font-family="Segoe UI, Arial, sans-serif" font-size="16" fill="#e2e8f0">Logros: {logros}</text>
-  <text x="740" y="392" text-anchor="end" font-family="Segoe UI, Arial, sans-serif" font-size="12" fill="#64748b">DIKY ENGINE v4.2 HYBRID RUST</text>
-</svg>"##,
+  <!-- Card 1: Monedas -->
+  <rect x="50" y="212" width="232" height="104" rx="16" fill="#0f172a" stroke="#334155" stroke-width="1.4"/>
+  <circle cx="82" cy="244" r="14" fill="#f59e0b" fill-opacity="0.18" stroke="#f59e0b" stroke-width="1.5"/>
+  <text x="82" y="249" text-anchor="middle" font-family="{FONT_STACK}" font-size="14" font-weight="bold" fill="#fbbf24">$</text>
+  <text x="106" y="249" font-family="{FONT_STACK}" font-size="13" font-weight="bold" fill="#94a3b8">MONEDAS DIKY</text>
+  <text x="70" y="294" font-family="{FONT_STACK}" font-size="30" font-weight="bold" fill="#fbbf24">{monedas_str}</text>
+
+  <!-- Card 2: Win Rate -->
+  <rect x="304" y="212" width="232" height="104" rx="16" fill="#0f172a" stroke="#334155" stroke-width="1.4"/>
+  <circle cx="336" cy="244" r="14" fill="#10b981" fill-opacity="0.18" stroke="#10b981" stroke-width="1.5"/>
+  <path d="M330 245 L335 250 L343 239" fill="none" stroke="#34d399" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="360" y="249" font-family="{FONT_STACK}" font-size="13" font-weight="bold" fill="#94a3b8">WIN RATE DUELOS</text>
+  <text x="324" y="294" font-family="{FONT_STACK}" font-size="30" font-weight="bold" fill="#34d399">{win_rate}%</text>
+
+  <!-- Card 3: Mascota -->
+  <rect x="558" y="212" width="232" height="104" rx="16" fill="#0f172a" stroke="#334155" stroke-width="1.4"/>
+  <circle cx="590" cy="244" r="14" fill="#ec4899" fill-opacity="0.18" stroke="#ec4899" stroke-width="1.5"/>
+  <circle cx="590" cy="246" r="4" fill="#f472b6"/>
+  <circle cx="585" cy="240" r="2" fill="#f472b6"/>
+  <circle cx="595" cy="240" r="2" fill="#f472b6"/>
+  <text x="614" y="249" font-family="{FONT_STACK}" font-size="13" font-weight="bold" fill="#94a3b8">MASCOTA ACTIVA</text>
+  <text x="578" y="292" font-family="{FONT_STACK}" font-size="22" font-weight="bold" fill="#f472b6">{mascota}</text>
+
+  <!-- Logros -->
+  <rect x="50" y="336" width="740" height="68" rx="14" fill="#0f172a" stroke="#1e293b" stroke-width="1.5"/>
+  <text x="70" y="362" font-family="{FONT_STACK}" font-size="12" font-weight="bold" fill="#94a3b8">LOGROS DESBLOQUEADOS</text>
+"##,
+        acc1 = acc1,
+        acc2 = acc2,
+        acc_soft = acc_soft,
+        initials = initials,
         nombre = nombre,
         rango = rango,
         clase = clase,
         prestigio = d.prestigio,
-        nivel = d.nivel,
+        nivel_txt = nivel_txt,
         xp = d.xp,
         xp_max = d.xp_max,
         pct = pct,
         bar_w = bar_w,
-        monedas = d.monedas,
+        monedas_str = monedas_str,
         win_rate = win_rate,
         mascota = mascota,
-        logros = logros,
+    );
+
+    let mut px = 70u32;
+    for pill in logros_pills {
+        let pw = ((pill.chars().count() as u32) * 9 + 26).min(172);
+        if px + pw > 775 {
+            break;
+        }
+        let cx = px + pw / 2;
+        let _ = write!(
+            svg,
+            r##"  <rect x="{px}" y="370" width="{pw}" height="24" rx="8" fill="#1e293b" stroke="{acc1}" stroke-opacity="0.5" stroke-width="1"/>
+  <text x="{cx}" y="386" text-anchor="middle" font-family="{FONT_STACK}" font-size="12" font-weight="bold" fill="#e2e8f0">{pill}</text>
+"##
+        );
+        px += pw + 10;
+    }
+
+    svg.push_str(&format!(
+        r##"  <text x="790" y="428" text-anchor="end" font-family="{FONT_STACK}" font-size="11" fill="#64748b">DIKY ENGINE v4.3 HYBRID RUST</text>
+</svg>"##
+    ));
+
+    render_svg_a_png(&svg)
+}
+
+fn color_categoria_mascota(cat: &str) -> (&'static str, &'static str) {
+    match cat.trim().to_ascii_lowercase().as_str() {
+        "dinosaurio" => ("#22c55e", "#15803d"),
+        "ave" => ("#38bdf8", "#0284c7"),
+        "dragon" => ("#f97316", "#dc2626"),
+        "acuatico" => ("#06b6d4", "#2563eb"),
+        "mitico" => ("#a855f7", "#ec4899"),
+        _ => ("#eab308", "#10b981"),
+    }
+}
+
+/// Tarjeta visual de !parque. Cada línea de `rows_tsv`:
+/// `tipo\tversion\tcantidad\tes_principal\thambre\tcomidas\tatk\tcategoria`
+pub fn render_parque_card_png(
+    owner: &str,
+    total: u32,
+    page: u32,
+    total_pages: u32,
+    rows_tsv: &str,
+) -> Option<Vec<u8>> {
+    struct PetRow {
+        nombre: String,
+        sub: String,
+        es_principal: bool,
+        hambre: u32,
+        comidas: u32,
+        atk: u32,
+        cat: String,
+    }
+
+    let mut pets = Vec::new();
+    for line in rows_tsv.lines().take(6) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.is_empty() {
+            continue;
+        }
+        let tipo = normalizar_texto_card(cols[0], 20, "Mascota");
+        let version = cols.get(1).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+        let cantidad = cols.get(2).and_then(|s| s.parse::<u32>().ok()).unwrap_or(1);
+        let es_principal = cols.get(3).map(|s| *s == "1" || *s == "true").unwrap_or(false);
+        let hambre = cols.get(4).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0).min(100);
+        let comidas = cols.get(5).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
+        let atk = cols.get(6).and_then(|s| s.parse::<u32>().ok()).unwrap_or(50);
+        let cat = cols.get(7).copied().unwrap_or("salvaje").to_string();
+
+        let mut nombre = tipo;
+        if version > 0 {
+            let _ = write!(nombre, " v{version}");
+        }
+        if cantidad > 1 {
+            let _ = write!(nombre, " x{cantidad}");
+        }
+        let sub = normalizar_texto_card(&cat, 14, "Mascota").to_uppercase();
+        pets.push(PetRow {
+            nombre,
+            sub,
+            es_principal,
+            hambre,
+            comidas,
+            atk,
+            cat,
+        });
+    }
+    if pets.is_empty() {
+        return None;
+    }
+
+    let rows_count = (pets.len() + 1) / 2;
+    let height = 148 + (rows_count as u32) * 116 + 34;
+    let owner_clean = xml_escape(&normalizar_texto_card(owner, 24, "Entrenador"));
+
+    let mut svg = String::with_capacity(6000);
+    let _ = write!(
+        svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="840" height="{height}" viewBox="0 0 840 {height}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#07110e"/>
+      <stop offset="55%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#0a1a28"/>
+    </linearGradient>
+    <linearGradient id="hdr" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#10b981"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+  <rect width="840" height="{height}" rx="24" fill="url(#bg)"/>
+  <rect x="16" y="16" width="808" height="{h_in}" rx="18" fill="#0b1120" fill-opacity="0.82" stroke="#1e3a3a" stroke-width="1.5"/>
+  <rect x="16" y="16" width="808" height="6" rx="3" fill="url(#hdr)"/>
+
+  <text x="46" y="64" font-family="{FONT_STACK}" font-size="27" font-weight="bold" fill="#f8fafc">PARQUE DE MASCOTAS</text>
+  <text x="46" y="90" font-family="{FONT_STACK}" font-size="15" fill="#94a3b8">Entrenador: {owner_clean}  |  Total: {total} mascotas</text>
+
+  <rect x="668" y="42" width="124" height="38" rx="12" fill="#111827" stroke="#10b981" stroke-width="1.5"/>
+  <text x="730" y="66" text-anchor="middle" font-family="{FONT_STACK}" font-size="15" font-weight="bold" fill="#34d399">PAG {page} / {total_pages}</text>
+"##,
+        h_in = height - 32
+    );
+
+    for (idx, p) in pets.iter().enumerate() {
+        let col = (idx % 2) as u32;
+        let row = (idx / 2) as u32;
+        let x = 44 + col * 384;
+        let y = 114 + row * 116;
+        let (c1, c2) = color_categoria_mascota(&p.cat);
+        let stroke = if p.es_principal { "#fbbf24" } else { c1 };
+        let bar_color = if p.hambre >= 65 {
+            "#22c55e"
+        } else if p.hambre >= 35 {
+            "#f59e0b"
+        } else {
+            "#ef4444"
+        };
+        let bar_w = ((230.0 * (p.hambre as f64 / 100.0)).round() as u32).max(6);
+        let pet_name = xml_escape(&p.nombre);
+        let cat_txt = xml_escape(&p.sub);
+
+        let _ = write!(
+            svg,
+            r##"  <rect x="{x}" y="{y}" width="368" height="102" rx="14" fill="#111827" stroke="{stroke}" stroke-width="1.6"/>
+  <rect x="{x}" y="{y}" width="8" height="102" rx="4" fill="{c2}"/>
+  <text x="{tx}" y="{ty1}" font-family="{FONT_STACK}" font-size="19" font-weight="bold" fill="#f8fafc">{pet_name}</text>
+  <text x="{tx}" y="{ty2}" font-family="{FONT_STACK}" font-size="12" font-weight="bold" fill="{c1}">{cat_txt}  |  Comidas: {comidas}/100</text>
+  <rect x="{ax}" y="{ay}" width="76" height="24" rx="8" fill="#1e293b" stroke="{c1}" stroke-opacity="0.7" stroke-width="1"/>
+  <text x="{acx}" y="{aty}" text-anchor="middle" font-family="{FONT_STACK}" font-size="12" font-weight="bold" fill="#f8fafc">ATK {atk}</text>
+  <text x="{tx}" y="{hy}" font-family="{FONT_STACK}" font-size="12" fill="#cbd5e1">Salud / Hambre: {hambre}%</text>
+  <rect x="{tx}" y="{by}" width="230" height="10" rx="5" fill="#1e293b"/>
+  <rect x="{tx}" y="{by}" width="{bar_w}" height="10" rx="5" fill="{bar_color}"/>
+"##,
+            tx = x + 22,
+            ty1 = y + 30,
+            ty2 = y + 50,
+            ax = x + 278,
+            ay = y + 14,
+            acx = x + 316,
+            aty = y + 30,
+            hy = y + 72,
+            by = y + 80,
+            comidas = p.comidas,
+            atk = p.atk,
+            hambre = p.hambre
+        );
+
+        if p.es_principal {
+            let bx = x + 266;
+            let by_p = y + 72;
+            let bcx = x + 310;
+            let bty = y + 88;
+            let _ = write!(
+                svg,
+                r##"  <rect x="{bx}" y="{by_p}" width="88" height="22" rx="7" fill="#fbbf24"/>
+  <text x="{bcx}" y="{bty}" text-anchor="middle" font-family="{FONT_STACK}" font-size="11" font-weight="bold" fill="#0f172a">PRINCIPAL</text>
+"##
+            );
+        }
+    }
+
+    let fy = height - 24;
+    let _ = write!(
+        svg,
+        r##"  <text x="794" y="{fy}" text-anchor="end" font-family="{FONT_STACK}" font-size="11" fill="#64748b">DIKY ENGINE v4.3 HYBRID RUST</text>
+</svg>"##
+    );
+
+    render_svg_a_png(&svg)
+}
+
+/// Tarjeta visual de !mejor (podio oro/plata/bronce + tabla top 4-10).
+/// Cada línea de `rows_tsv`: `nombre\tvalor\tetiqueta`
+pub fn render_mejor_card_png(titulo: &str, subtitulo: &str, rows_tsv: &str) -> Option<Vec<u8>> {
+    struct Entry {
+        nombre: String,
+        valor: String,
+        etiqueta: String,
+    }
+    let mut rows = Vec::new();
+    for line in rows_tsv.lines().take(10) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        rows.push(Entry {
+            nombre: normalizar_texto_card(cols.first().copied().unwrap_or("Jugador"), 18, "Jugador"),
+            valor: normalizar_texto_card(cols.get(1).copied().unwrap_or("0"), 14, "0"),
+            etiqueta: normalizar_texto_card(cols.get(2).copied().unwrap_or(""), 20, ""),
+        });
+    }
+    if rows.is_empty() {
+        return None;
+    }
+
+    let extra_rows = rows.len().saturating_sub(3) as u32;
+    let height = 310 + extra_rows * 44 + 42;
+    let tit = xml_escape(&normalizar_texto_card(titulo, 32, "RANKING GLOBAL"));
+    let sub = xml_escape(&normalizar_texto_card(subtitulo, 46, "Mejores jugadores de Diky"));
+
+    let mut svg = String::with_capacity(6000);
+    let _ = write!(
+        svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="840" height="{height}" viewBox="0 0 840 {height}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0a0c1b"/>
+      <stop offset="50%" stop-color="#141831"/>
+      <stop offset="100%" stop-color="#1f1235"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#fde047"/>
+    </linearGradient>
+  </defs>
+  <rect width="840" height="{height}" rx="24" fill="url(#bg)"/>
+  <rect x="16" y="16" width="808" height="{h_in}" rx="18" fill="#0b1020" fill-opacity="0.82" stroke="#334155" stroke-width="1.5"/>
+  <rect x="16" y="16" width="808" height="6" rx="3" fill="url(#gold)"/>
+
+  <text x="420" y="64" text-anchor="middle" font-family="{FONT_STACK}" font-size="28" font-weight="bold" fill="#f8fafc">{tit}</text>
+  <text x="420" y="90" text-anchor="middle" font-family="{FONT_STACK}" font-size="14" fill="#94a3b8">{sub}</text>
+"##,
+        h_in = height - 32
+    );
+
+    // Podio Top 3: orden visual [2, 1, 3]
+    let podium_slots: &[(usize, u32, u32, &str, &str)] = &[
+        (1, 52, 146, "#94a3b8", "#2"),
+        (0, 304, 118, "#fbbf24", "#1"),
+        (2, 556, 158, "#f97316", "#3"),
+    ];
+    for &(idx, x, y, color, rank_lbl) in podium_slots {
+        if let Some(e) = rows.get(idx) {
+            let h = 294 - y;
+            let nm = xml_escape(&e.nombre);
+            let val = xml_escape(&e.valor);
+            let etq = xml_escape(&e.etiqueta);
+            let cx = x + 116;
+            let _ = write!(
+                svg,
+                r##"  <rect x="{x}" y="{y}" width="232" height="{h}" rx="16" fill="#111827" stroke="{color}" stroke-width="2"/>
+  <circle cx="{cx}" cy="{cy}" r="18" fill="{color}"/>
+  <text x="{cx}" y="{rty}" text-anchor="middle" font-family="{FONT_STACK}" font-size="15" font-weight="bold" fill="#0f172a">{rank_lbl}</text>
+  <text x="{cx}" y="{nty}" text-anchor="middle" font-family="{FONT_STACK}" font-size="18" font-weight="bold" fill="#f8fafc">{nm}</text>
+  <text x="{cx}" y="{vty}" text-anchor="middle" font-family="{FONT_STACK}" font-size="22" font-weight="bold" fill="{color}">{val}</text>
+  <text x="{cx}" y="{ety}" text-anchor="middle" font-family="{FONT_STACK}" font-size="12" fill="#94a3b8">{etq}</text>
+"##,
+                cy = y + 28,
+                rty = y + 34,
+                nty = y + 70,
+                vty = y + 100,
+                ety = y + 122
+            );
+        }
+    }
+
+    for (k, e) in rows.iter().skip(3).enumerate() {
+        let pos = k + 4;
+        let ry = 312 + (k as u32) * 44;
+        let nm = xml_escape(&e.nombre);
+        let val = xml_escape(&e.valor);
+        let etq = xml_escape(&e.etiqueta);
+        let _ = write!(
+            svg,
+            r##"  <rect x="52" y="{ry}" width="736" height="36" rx="10" fill="#111827" stroke="#1e293b" stroke-width="1"/>
+  <text x="74" y="{ty}" font-family="{FONT_STACK}" font-size="15" font-weight="bold" fill="#38bdf8">#{pos}</text>
+  <text x="122" y="{ty}" font-family="{FONT_STACK}" font-size="16" font-weight="bold" fill="#f1f5f9">{nm}</text>
+  <text x="580" y="{ty}" text-anchor="end" font-family="{FONT_STACK}" font-size="13" fill="#94a3b8">{etq}</text>
+  <text x="770" y="{ty}" text-anchor="end" font-family="{FONT_STACK}" font-size="16" font-weight="bold" fill="#fbbf24">{val}</text>
+"##,
+            ty = ry + 23
+        );
+    }
+
+    let fy = height - 22;
+    let _ = write!(
+        svg,
+        r##"  <text x="788" y="{fy}" text-anchor="end" font-family="{FONT_STACK}" font-size="11" fill="#64748b">DIKY ENGINE v4.3 HYBRID RUST</text>
+</svg>"##
+    );
+
+    render_svg_a_png(&svg)
+}
+
+/// Tarjeta visual de !top <tema> (5 posiciones). Cada línea de `rows_tsv`: `posicion\tnombre`
+pub fn render_top_card_png(tema: &str, rows_tsv: &str) -> Option<Vec<u8>> {
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for (idx, line) in rows_tsv.lines().take(5).enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        let pos = cols
+            .first()
+            .copied()
+            .filter(|s| !s.is_empty())
+            .map(|s| normalizar_texto_card(s, 6, ""))
+            .unwrap_or_else(|| format!("{}", idx + 1));
+        let nom = normalizar_texto_card(cols.get(1).copied().unwrap_or("Miembro"), 26, "Miembro");
+        entries.push((pos, nom));
+    }
+    if entries.is_empty() {
+        return None;
+    }
+
+    let height = 140 + (entries.len() as u32) * 62 + 36;
+    let tema_clean = xml_escape(&normalizar_texto_card(tema, 32, "GENERAL").to_uppercase());
+    let colors = ["#fbbf24", "#cbd5e1", "#fb923c", "#38bdf8", "#a855f7"];
+
+    let mut svg = String::with_capacity(4000);
+    let _ = write!(
+        svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="840" height="{height}" viewBox="0 0 840 {height}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f0720"/>
+      <stop offset="55%" stop-color="#131936"/>
+      <stop offset="100%" stop-color="#0b132b"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f43f5e"/>
+      <stop offset="50%" stop-color="#a855f7"/>
+      <stop offset="100%" stop-color="#38bdf8"/>
+    </linearGradient>
+  </defs>
+  <rect width="840" height="{height}" rx="24" fill="url(#bg)"/>
+  <rect x="16" y="16" width="808" height="{h_in}" rx="18" fill="#090d1a" fill-opacity="0.82" stroke="#334155" stroke-width="1.5"/>
+  <rect x="16" y="16" width="808" height="6" rx="3" fill="url(#neon)"/>
+
+  <text x="420" y="60" text-anchor="middle" font-family="{FONT_STACK}" font-size="14" font-weight="bold" fill="#a855f7">RANKING DEL GRUPO</text>
+  <text x="420" y="94" text-anchor="middle" font-family="{FONT_STACK}" font-size="28" font-weight="bold" fill="#f8fafc">TOP 5: {tema_clean}</text>
+"##,
+        h_in = height - 32
+    );
+
+    for (i, (pos, nom)) in entries.iter().enumerate() {
+        let y = 118 + (i as u32) * 62;
+        let c = colors[i.min(colors.len() - 1)];
+        let bar_w = 560 - (i as u32) * 70;
+        let pos_x = xml_escape(pos);
+        let nom_x = xml_escape(nom);
+        let _ = write!(
+            svg,
+            r##"  <rect x="46" y="{y}" width="748" height="50" rx="14" fill="#111827" stroke="{c}" stroke-opacity="0.7" stroke-width="1.4"/>
+  <rect x="46" y="{y}" width="{bar_w}" height="50" rx="14" fill="{c}" fill-opacity="0.08"/>
+  <circle cx="80" cy="{cy}" r="16" fill="{c}"/>
+  <text x="80" y="{ty_pos}" text-anchor="middle" font-family="{FONT_STACK}" font-size="15" font-weight="bold" fill="#0f172a">#{pos_x}</text>
+  <text x="114" y="{ty_nom}" font-family="{FONT_STACK}" font-size="20" font-weight="bold" fill="#f8fafc">{nom_x}</text>
+"##,
+            cy = y + 25,
+            ty_pos = y + 30,
+            ty_nom = y + 32
+        );
+    }
+
+    let fy = height - 22;
+    let _ = write!(
+        svg,
+        r##"  <text x="794" y="{fy}" text-anchor="end" font-family="{FONT_STACK}" font-size="11" fill="#64748b">DIKY ENGINE v4.3 HYBRID RUST</text>
+</svg>"##
     );
 
     render_svg_a_png(&svg)

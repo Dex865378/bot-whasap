@@ -220,11 +220,22 @@ module.exports = {
 
                 // 1 sola query (IN) en vez de 5 secuenciales
                 const users = await db.obtenerUsuariosBatch(top).catch(() => ({}));
+                const rowsCard = [];
                 for (let i = 0; i < top.length; i++) {
                     const u = users[top[i]];
                     const name = (u && (u.nombre_wa || u.nombre)) || `@${top[i].split('@')[0]}`;
                     response += `${i + 1}. ${name}\n`;
+                    rowsCard.push(`${i + 1}\t${String(name).replace(/[\t\r\n]/g, ' ')}`);
                 }
+                try {
+                    const { native: rust } = require('../utils/rustBridge');
+                    if (rust && typeof rust.renderTopCardAsync === 'function' && rowsCard.length > 0) {
+                        const cardPng = await rust.renderTopCardAsync(tema, rowsCard.join('\n'));
+                        if (Buffer.isBuffer(cardPng) && cardPng.length > 0) {
+                            return sock.sendMessage(chatId, { image: cardPng, caption: response, mentions: top }, { quoted: msg });
+                        }
+                    }
+                } catch (_) { }
                 return sock.sendMessage(chatId, { text: response, mentions: top }, { quoted: msg });
             } catch (e) { return sock.sendMessage(chatId, { text: '❌ Error al crear el top.' }); }
         }

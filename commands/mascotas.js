@@ -293,16 +293,39 @@ Comprar: *!comprar_mascota <nombre>*
             if (total === 0) return sock.sendMessage(chatId, { text: '🌳 Tu parque está vacío. Compra mascotas con *!mascotas*.' }, { quoted: msg });
 
             let txt = `🌳 *PARQUE DE MASCOTAS*\n━━━━━━━━━━━━━━━━━━━━━━\n`;
+            const rowsCard = [];
             for (const m of mascotas) {
                 const pd = findPetData(m.tipo);
                 const eVersion = m.version > 0 ? ` v${m.version}` : '';
                 const esPrincipal = m.es_principal ? ' ★ *PRINCIPAL*' : '';
                 const cantLabel = m.cantidad > 1 ? ` ×${m.cantidad}` : '';
+                const atkTotal = calcATK(pd, m.version);
                 txt += `${pd?.e || '🐾'} *${m.tipo}${eVersion}*${cantLabel}${esPrincipal}\n`;
-                txt += `   ❤️ ${m.hambre}% hambre | Comidas: ${m.comidas_total} | ATK: ${calcATK(pd, m.version)}\n\n`;
+                txt += `   ❤️ ${m.hambre}% hambre | Comidas: ${m.comidas_total} | ATK: ${atkTotal}\n\n`;
+                rowsCard.push([
+                    String(m.tipo || 'Mascota').replace(/[\t\r\n]/g, ' '),
+                    m.version || 0,
+                    m.cantidad || 1,
+                    m.es_principal ? 1 : 0,
+                    m.hambre || 0,
+                    m.comidas_total || 0,
+                    atkTotal,
+                    pd?.categoria || m.categoria || 'salvaje'
+                ].join('\t'));
             }
             txt += `━━━━━━━━━━━━━━━━━━━━━━\n📦 Total: *${total}* mascotas | Página *${pag}/${paginas}*`;
             if (pag < paginas) txt += `\n▶️ _!parque ${pag + 1}_ para ver más`;
+
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderParqueCardAsync === 'function' && rowsCard.length > 0) {
+                    const ownerName = String(u?.nombre_wa || u?.nombre || sender.split('@')[0]);
+                    const cardPng = await rust.renderParqueCardAsync(ownerName, total, pag, paginas, rowsCard.join('\n'));
+                    if (Buffer.isBuffer(cardPng) && cardPng.length > 0) {
+                        return sock.sendMessage(chatId, { image: cardPng, caption: txt }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
 
             return sock.sendMessage(chatId, { text: txt }, { quoted: msg });
         }

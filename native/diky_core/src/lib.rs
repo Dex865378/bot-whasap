@@ -284,6 +284,128 @@ unsafe extern "C" fn fn_render_perfil_card_async(
     })
 }
 
+unsafe extern "C" fn fn_optimizar_webp_animado_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<4>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 1 {
+        return resolved_null_promise(env);
+    }
+    let Some(buf) = read_buffer(env, argv[0]) else {
+        return resolved_null_promise(env);
+    };
+    let max_bytes = if argc >= 2 {
+        read_f64(env, argv[1]).unwrap_or(500_000.0).max(65_536.0) as usize
+    } else {
+        500_000
+    };
+    let pack = if argc >= 3 {
+        read_string(env, argv[2]).unwrap_or_else(|| "DikyBot".to_string())
+    } else {
+        "DikyBot".to_string()
+    };
+    let autor = if argc >= 4 {
+        read_string(env, argv[3]).unwrap_or_else(|| "Diky".to_string())
+    } else {
+        "Diky".to_string()
+    };
+    let owned = buf.to_vec();
+    spawn_bytes_async(env, "diky_opt_webp_anim", move || {
+        imgproc::optimizar_webp_animado(&owned, max_bytes, &pack, &autor)
+    })
+}
+
+unsafe extern "C" fn fn_aplicar_efecto_imagen_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<7>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 2 {
+        return resolved_null_promise(env);
+    }
+    let Some(buf) = read_buffer(env, argv[0]) else {
+        return resolved_null_promise(env);
+    };
+    let efecto = read_string(env, argv[1]).unwrap_or_else(|| "invertir".to_string());
+    let texto_arriba = if argc >= 3 { read_string(env, argv[2]).unwrap_or_default() } else { String::new() };
+    let texto_abajo = if argc >= 4 { read_string(env, argv[3]).unwrap_or_default() } else { String::new() };
+    let como_sticker = if argc >= 5 { read_bool(env, argv[4]).unwrap_or(false) } else { false };
+    let pack = if argc >= 6 { read_string(env, argv[5]).unwrap_or_else(|| "DikyBot".to_string()) } else { "DikyBot".to_string() };
+    let autor = if argc >= 7 { read_string(env, argv[6]).unwrap_or_else(|| "Diky".to_string()) } else { "Diky".to_string() };
+    let owned = buf.to_vec();
+    spawn_bytes_async(env, "diky_fx_image", move || {
+        imgproc::aplicar_efecto_imagen(
+            &owned,
+            &efecto,
+            &texto_arriba,
+            &texto_abajo,
+            como_sticker,
+            &pack,
+            &autor,
+        )
+    })
+}
+
+unsafe extern "C" fn fn_render_parque_card_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<5>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 5 {
+        return resolved_null_promise(env);
+    }
+    let owner = read_string(env, argv[0]).unwrap_or_else(|| "Entrenador".to_string());
+    let total = read_u32(env, argv[1]).unwrap_or(1);
+    let page = read_u32(env, argv[2]).unwrap_or(1);
+    let total_pages = read_u32(env, argv[3]).unwrap_or(1);
+    let rows_tsv = read_string(env, argv[4]).unwrap_or_default();
+    spawn_bytes_async(env, "diky_parque_card", move || {
+        cards::render_parque_card_png(&owner, total, page, total_pages, &rows_tsv)
+    })
+}
+
+unsafe extern "C" fn fn_render_mejor_card_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<3>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 3 {
+        return resolved_null_promise(env);
+    }
+    let titulo = read_string(env, argv[0]).unwrap_or_else(|| "RANKING GLOBAL".to_string());
+    let subtitulo = read_string(env, argv[1]).unwrap_or_default();
+    let rows_tsv = read_string(env, argv[2]).unwrap_or_default();
+    spawn_bytes_async(env, "diky_mejor_card", move || {
+        cards::render_mejor_card_png(&titulo, &subtitulo, &rows_tsv)
+    })
+}
+
+unsafe extern "C" fn fn_render_top_card_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<2>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 2 {
+        return resolved_null_promise(env);
+    }
+    let tema = read_string(env, argv[0]).unwrap_or_else(|| "GENERAL".to_string());
+    let rows_tsv = read_string(env, argv[1]).unwrap_or_default();
+    spawn_bytes_async(env, "diky_top_card", move || {
+        cards::render_top_card_png(&tema, &rows_tsv)
+    })
+}
+
 unsafe extern "C" fn fn_ensamblar_pdf_async(
     env: napi_env,
     info: napi_callback_info,
@@ -749,9 +871,14 @@ pub unsafe extern "C" fn napi_register_module_v1(
         (c"agregarExifWebp", fn_agregar_exif_webp),
         (c"construirExif", fn_construir_exif),
         (c"imagenAStickerWebpAsync", fn_imagen_a_sticker_webp_async),
+        (c"optimizarWebpAnimadoAsync", fn_optimizar_webp_animado_async),
+        (c"aplicarEfectoImagenAsync", fn_aplicar_efecto_imagen_async),
         (c"webpAPngAsync", fn_webp_a_png_async),
         (c"renderSvgAPngAsync", fn_render_svg_a_png_async),
         (c"renderPerfilCardAsync", fn_render_perfil_card_async),
+        (c"renderParqueCardAsync", fn_render_parque_card_async),
+        (c"renderMejorCardAsync", fn_render_mejor_card_async),
+        (c"renderTopCardAsync", fn_render_top_card_async),
         (c"ensamblarPdfAsync", fn_ensamblar_pdf_async),
         (c"validarOggOpus", fn_validar_ogg_opus),
         (c"calcularWaveformPcm", fn_calcular_waveform_pcm),
@@ -784,7 +911,7 @@ pub unsafe extern "C" fn napi_register_module_v1(
     for &(name, cb) in fns {
         export_fn(env, exports, name, cb);
     }
-    set_prop(env, exports, c"engineVersion", js_str(env, "diky_core-4.2.0-rust"));
+    set_prop(env, exports, c"engineVersion", js_str(env, "diky_core-4.3.0-rust"));
     exports
 }
 
@@ -963,5 +1090,70 @@ mod tests {
         assert!(idx_id > 0);
         let hi = fuzzy::fuzzy_index_query(idx_id, "bersrk", 3);
         assert_eq!(hi[0].0, 2);
+    }
+
+    #[test]
+    fn test_v43_rare_names_cards_effects_and_anim_webp() {
+        // Nombres raros unicode -> ASCII limpio sin cuadritos
+        assert_eq!(cards::normalizar_texto_card("𝕯𝖊𝖝 🔥", 24, "U"), "Dex");
+        assert_eq!(cards::normalizar_texto_card("ᴅᴇx ⚡ 𝟏𝟐𝟑", 24, "U"), "DEx 123");
+        assert_eq!(cards::normalizar_texto_card("山田太郎", 24, "U"), "山田太郎");
+
+        let p_card = cards::render_parque_card_png(
+            "𝕯𝖊𝖝 🔥",
+            3,
+            1,
+            1,
+            "T-Rex\t2\t1\t1\t95\t40\t101\tdinosaurio\nFénix\t0\t2\t0\t75\t10\t100\tave\nDragon Oscuro\t1\t1\t0\t30\t80\t123\tdragon",
+        )
+        .unwrap();
+        assert_eq!(&p_card[0..8], b"\x89PNG\r\n\x1a\n");
+
+        let m_card = cards::render_mejor_card_png(
+            "LEADERBOARD GLOBAL",
+            "Top Nivel",
+            "𝕯𝖊𝖝\t520\tDeidad\nLuna\t310\tSannin\nKai\t210\tKage\nAna\t90\tChunin",
+        )
+        .unwrap();
+        assert_eq!(&m_card[0..8], b"\x89PNG\r\n\x1a\n");
+
+        let t_card = cards::render_top_card_png("MAS PROS", "1\t𝕯𝖊𝖝\n2\tLuna\n3\tKai\n4\tAna\n5\tLeo").unwrap();
+        assert_eq!(&t_card[0..8], b"\x89PNG\r\n\x1a\n");
+
+        // Efectos estáticos + sticker
+        let png = make_sample_png(240, 240);
+        for eff in ["invertir", "gris", "sepia", "pixel", "blur", "espejo", "rotar", "deepfry", "circulo"] {
+            let fx_png = imgproc::aplicar_efecto_imagen(&png, eff, "", "", false, "p", "a").unwrap();
+            assert_eq!(&fx_png[0..8], b"\x89PNG\r\n\x1a\n");
+        }
+        let fx_meme = imgproc::aplicar_efecto_imagen(&png, "meme", "𝕳𝖔𝖑𝖆", "MUNDO", true, "p", "a").unwrap();
+        assert_eq!(&fx_meme[0..4], b"RIFF");
+        assert!(fx_meme.windows(4).any(|w| w == b"EXIF"));
+
+        // Animado WebP: construir 4 frames, comprimir y aplicar efecto animado
+        let mut cfg = webp::WebPConfig::new().unwrap();
+        cfg.lossless = 0;
+        cfg.quality = 90.0;
+        let mut anim = webp::AnimEncoder::new(128, 128, &cfg);
+        let f1 = vec![255u8; 128 * 128 * 4];
+        let mut f2 = vec![40u8; 128 * 128 * 4];
+        for px in f2.chunks_exact_mut(4) {
+            px[0] = 220;
+            px[3] = 255;
+        }
+        anim.add_frame(webp::AnimFrame::from_rgba(&f1, 128, 128, 0));
+        anim.add_frame(webp::AnimFrame::from_rgba(&f2, 128, 128, 60));
+        anim.add_frame(webp::AnimFrame::from_rgba(&f1, 128, 128, 120));
+        let webp_anim = anim.encode();
+
+        let opt = imgproc::optimizar_webp_animado(&webp_anim, 64 * 1024, "pack", "autor").unwrap();
+        assert_eq!(&opt[0..4], b"RIFF");
+        assert!(opt.windows(4).any(|w| w == b"ANIM"));
+        assert!(opt.windows(4).any(|w| w == b"EXIF"));
+
+        let anim_fx = imgproc::aplicar_efecto_imagen(&webp_anim, "invertir", "", "", true, "pack", "autor").unwrap();
+        assert_eq!(&anim_fx[0..4], b"RIFF");
+        assert!(anim_fx.windows(4).any(|w| w == b"ANIM"));
+        assert!(anim_fx.windows(4).any(|w| w == b"EXIF"));
     }
 }

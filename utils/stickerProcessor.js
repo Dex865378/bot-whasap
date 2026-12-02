@@ -23,32 +23,29 @@ function leerTopeSegundos() {
     return Math.floor(n);
 }
 const STICKER_MAX_SEGUNDOS = leerTopeSegundos();
-const STICKER_VIDEO_FPS = 15;
+const STICKER_VIDEO_FPS = 20;
 const MAX_STICKER_WEBP_BYTES = 920 * 1024; // Margen bajo el tope de ~1 MB de WhatsApp WebP animado
 
 const PERFILES_VIDEO_PC = [
     { scale: 512, fps: STICKER_VIDEO_FPS, quality: 45, comp: 1 },
-    { scale: 320, fps: STICKER_VIDEO_FPS, quality: 35, comp: 2 },
-    { scale: 256, fps: 12, quality: 30, comp: 2 }
+    { scale: 320, fps: 18, quality: 35, comp: 2 },
+    { scale: 256, fps: 15, quality: 30, comp: 2 }
 ];
 const PERFILES_VIDEO_LOCAL = [
-    { scale: 384, fps: STICKER_VIDEO_FPS, quality: 40, comp: 1 },
-    { scale: 320, fps: 12, quality: 32, comp: 2 },
-    { scale: 256, fps: 10, quality: 28, comp: 2 }
+    { scale: 384, fps: 16, quality: 40, comp: 1 },
+    { scale: 320, fps: 14, quality: 32, comp: 2 },
+    { scale: 256, fps: 12, quality: 28, comp: 2 }
 ];
-// Máxima calidad para PC con CPU de sobra (STICKER_CALIDAD=alta): 512px,
-// 20 fps, scaler lanczos y WebP con más calidad. Si el archivo pasa el tope,
-// cae a los perfiles siguientes en vez de mandar algo ilegible.
-// kbps = KB por segundo medidos en un video 720p cargado. Sirven para elegir
-// el perfil de arranque según la duración y evitar reencodear 2-3 veces.
+// Máxima calidad para PC con CPU de sobra (STICKER_CALIDAD=alta): hasta 24 fps
+// para stickers fluidos y compresor Rust antes de sacrificar resolución/fps.
 const PERFILES_VIDEO_ALTA = [
-    { scale: 512, fps: 15, quality: 78, comp: 4, kbps: 111 },
-    { scale: 512, fps: 15, quality: 62, comp: 3, kbps: 89 },
-    { scale: 384, fps: 15, quality: 48, comp: 3, kbps: 56 },
-    { scale: 320, fps: 12, quality: 36, comp: 2, kbps: 43 },
-    { scale: 256, fps: 12, quality: 32, comp: 2, kbps: 27 },
-    { scale: 224, fps: 10, quality: 28, comp: 2, kbps: 17 },
-    { scale: 192, fps: 8, quality: 24, comp: 2, kbps: 10 }
+    { scale: 512, fps: 24, quality: 75, comp: 4, kbps: 118 },
+    { scale: 512, fps: 20, quality: 60, comp: 3, kbps: 92 },
+    { scale: 384, fps: 20, quality: 52, comp: 3, kbps: 58 },
+    { scale: 320, fps: 18, quality: 42, comp: 3, kbps: 44 },
+    { scale: 256, fps: 16, quality: 36, comp: 2, kbps: 28 },
+    { scale: 224, fps: 14, quality: 30, comp: 2, kbps: 18 },
+    { scale: 192, fps: 12, quality: 26, comp: 2, kbps: 11 }
 ];
 
 // Sin tope de duración un video de 2-3 minutos no entra en 920 KB ni con el
@@ -226,8 +223,19 @@ async function convertirAWebpBuffer(buffer, isVideo = false, opts = {}) {
         }
     };
 
+    const maxBytes = Number(opts.maxBytes) > 0 ? Number(opts.maxBytes) : MAX_STICKER_WEBP_BYTES;
+
     if (esWebpAnimado(buffer)) {
-        // ffmpeg no decodifica WebP animado: conservar si ya es válido o extraer primer frame
+        // ffmpeg no decodifica WebP animado: comprimir en Rust si excede maxBytes o lo piden explícitamente
+        if (typeof opts.ejecutar !== 'function' && (buffer.length > maxBytes || opts.optimizar === true)
+            && rust && typeof rust.optimizarWebpAnimadoAsync === 'function') {
+            try {
+                const optimizado = await rust.optimizarWebpAnimadoAsync(buffer, maxBytes, NOMBRE_PACK, AUTOR_PACK);
+                if (Buffer.isBuffer(optimizado) && optimizado.length > 0 && optimizado.length <= buffer.length) {
+                    return optimizado;
+                }
+            } catch (_) { }
+        }
         try {
             return await agregarExifSticker(buffer);
         } catch (_) {
@@ -242,7 +250,6 @@ async function convertirAWebpBuffer(buffer, isVideo = false, opts = {}) {
     }
 
     const animado = isVideo || esBufferAnimado(buffer);
-    const maxBytes = Number(opts.maxBytes) > 0 ? Number(opts.maxBytes) : MAX_STICKER_WEBP_BYTES;
     try {
         if (!animado) {
             if (typeof opts.ejecutar !== 'function' && rust && typeof rust.imagenAStickerWebpAsync === 'function') {
@@ -274,6 +281,15 @@ async function convertirAWebpBuffer(buffer, isVideo = false, opts = {}) {
             const conExif = await agregarExifSticker(webp);
             ultimo = conExif;
             if (alta && conExif) aprenderKbps(perfil, conExif.length, segundosAprendidos);
+            if (typeof opts.ejecutar !== 'function' && conExif && conExif.length > maxBytes
+                && conExif.length <= Math.round(maxBytes * 1.45)
+                && rust && typeof rust.optimizarWebpAnimadoAsync === 'function') {
+                const opt = await rust.optimizarWebpAnimadoAsync(conExif, maxBytes, NOMBRE_PACK, AUTOR_PACK).catch(() => null);
+                if (Buffer.isBuffer(opt) && opt.length > 0 && opt.length <= maxBytes) {
+                    console.log(`[Sticker] Compresor Rust redujo ${Math.round(conExif.length / 1024)}KB -> ${Math.round(opt.length / 1024)}KB manteniendo ${perfil.fps}fps.`);
+                    return opt;
+                }
+            }
             if (!conExif || conExif.length <= maxBytes || i === basePerfiles.length - 1) {
                 return conExif;
             }

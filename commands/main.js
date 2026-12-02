@@ -345,6 +345,7 @@ const MENU_SECCIONES = [
             { cmd: '!setdecir', desc: 'Ver los 15 idiomas de !decir.' },
             { cmd: '!letra <canción>', desc: 'Letra de la canción.' },
             { cmd: '!gstick <nombre> / !stick <nombre>', desc: 'Guarda stickers con nombre y recupéralos.' },
+            { cmd: '!efectos / !meme / !optimizar', desc: 'Filtros rápidos, memes y compresión de stickers en Rust.' },
             { cmd: '!wiki <texto> / !ascii <texto>', desc: 'Buscar en wiki o arte ASCII.' },
             { cmd: '!v <texto>', desc: 'Sticker con texto.' },
             { cmd: '!ver @usuario', desc: 'Ver foto de perfil de alguien.' },

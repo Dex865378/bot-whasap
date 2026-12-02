@@ -737,6 +737,34 @@ const helpData = {
         ejemplo: '!borrastick risa',
         args: 'Nombre (requerido)',
         cooldown: 'Ninguno'
+    },
+    '!efectos': {
+        desc: 'Lista los efectos de imagen/sticker disponibles en Rust.',
+        usage: '!efectos',
+        ejemplo: '!efectos',
+        args: 'Ninguno',
+        cooldown: 'Ninguno'
+    },
+    '!efecto': {
+        desc: 'Aplica un efecto (invertir, gris, sepia, pixel, blur, espejo, rotar, circulo, deepfry, meme) a una foto o sticker.',
+        usage: '!efecto <nombre> [sticker|foto]',
+        ejemplo: '!efecto pixel\n!efecto sepia sticker',
+        args: 'Nombre del efecto (requerido)',
+        cooldown: 'Ninguno'
+    },
+    '!meme': {
+        desc: 'Agrega texto de meme arriba y abajo a una imagen o sticker (estatico o animado).',
+        usage: '!meme <arriba> | <abajo>',
+        ejemplo: '!meme Yo en clase | Yo en el recreo',
+        args: 'Texto (requerido)',
+        cooldown: 'Ninguno'
+    },
+    '!optimizar': {
+        desc: 'Comprime un sticker animado o imagen en Rust para reducir su peso (bajo 490 KB por defecto).',
+        usage: '!optimizar [kb_objetivo]',
+        ejemplo: '!optimizar\n!optimizar 400',
+        args: 'Tamaño objetivo en KB (opcional)',
+        cooldown: 'Ninguno'
     }
 };
 

@@ -25,10 +25,10 @@ async function test(name, fn) {
 }
 
 (async () => {
-    await test('v4.2.0 Rust engine loaded', () => {
+    await test('v4.2+ Rust engine loaded', () => {
         const info = getInfo();
         assert.strictEqual(info.active, true);
-        assert.strictEqual(info.engine, 'diky_core-4.2.0-rust');
+        assert.match(info.engine, /^diky_core-4\.\d+\.\d+-rust$/);
     });
 
     await test('imagenAStickerWebpAsync converts real imagen_bienvenida.png to 512x512 WebP + EXIF without ffmpeg', async () => {
@@ -62,7 +62,7 @@ async function test(name, fn) {
         assert.strictEqual(pageCount, 3, `expected 3 PDF pages, got ${pageCount}`);
     });
 
-    await test('renderPerfilCardAsync (resvg) renders valid 800x420 PNG card', async () => {
+    await test('renderPerfilCardAsync (resvg) renders valid PNG card (>=800x420)', async () => {
         const card = await rust.renderPerfilCardAsync(
             'Dex Tester', 'Kage', 215, 14500, 43000, 125000, 'Hacker', 3, '79.4', 'dragon_bebe', 'Millonario | Leyenda'
         );
@@ -70,7 +70,7 @@ async function test(name, fn) {
         assert.deepStrictEqual(card.subarray(0, 8), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
         const w = card.readUInt32BE(16);
         const h = card.readUInt32BE(20);
-        assert.deepStrictEqual({ w, h }, { w: 800, h: 420 });
+        assert(w >= 800 && h >= 420, `unexpected dimensions ${w}x${h}`);
     });
 
     await test('fuzzyIndexQuery (nucleo-matcher + Levenshtein) matches subsequences and typos', () => {

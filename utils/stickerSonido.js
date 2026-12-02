@@ -272,12 +272,12 @@ async function prepararAudioParaSticker(buffer, ffmpegPath = 'ffmpeg', maxSegund
     const tmpPcm = path.join(os.tmpdir(), `stk_info_out_${uid}.pcm`);
     await fs.promises.writeFile(tmpIn, buffer);
     const argumentos = (af48, af8) => [
-        '-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '1',
+        '-hide_banner', '-loglevel', 'error', '-nostdin', '-threads', '2',
         '-fflags', '+genpts', '-err_detect', 'ignore_err',
         '-i', tmpIn,
         '-vn', '-sn', '-dn', '-map', '0:a:0?', '-map_metadata', '-1',
         '-af', af48,
-        '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '32k', '-application', 'audio',
+        '-ac', '1', '-ar', '48000', '-c:a', 'libopus', '-b:a', '48k', '-vbr', 'on', '-compression_level', '8', '-application', 'audio',
         '-avoid_negative_ts', 'make_zero', ...(tope > 0 ? ['-t', String(tope)] : []), '-f', 'ogg', '-y', tmpOgg,
         '-vn', '-sn', '-dn', '-map', '0:a:0?',
         '-af', af8,

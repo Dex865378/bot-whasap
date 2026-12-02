@@ -773,6 +773,29 @@ module.exports = {
             }
 
             m += '\n━━━━━━━━━━━━━━━\n💡 _¡Usa !perfil para tus stats!_';
+
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderMejorCardAsync === 'function') {
+                    const esDiky = filter === 'diky';
+                    const listaCard = (esDiky ? topMFiltered : topNFiltered).slice(0, 10);
+                    if (listaCard.length > 0) {
+                        const titulo = esDiky ? 'DIKY TYCOONS TOP' : 'LEADERBOARD GLOBAL';
+                        const subtitulo = esDiky ? 'Ranking de monedas' : 'Top niveles y prestigio';
+                        const rowsTsv = listaCard.map((u) => {
+                            const nm = String(u.nombre_wa || u.user_id.split('@')[0]).replace(/[\t\r\n]/g, ' ');
+                            const val = esDiky ? `${formatStat(u.monedas)} D` : `LVL ${formatStat(u.nivel)}`;
+                            const etq = esDiky ? `LVL ${formatStat(u.nivel)}` : `${formatStat(u.monedas)} diky`;
+                            return `${nm}\t${val}\t${etq}`;
+                        }).join('\n');
+                        const cardPng = await rust.renderMejorCardAsync(titulo, subtitulo, rowsTsv);
+                        if (Buffer.isBuffer(cardPng) && cardPng.length > 0) {
+                            return sock.sendMessage(chatId, { image: cardPng, caption: m }, { quoted: msg });
+                        }
+                    }
+                }
+            } catch (_) { }
+
             return sock.sendMessage(chatId, { text: m });
         }
 

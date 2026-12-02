@@ -296,9 +296,56 @@ const SEND_MESSAGE_TIMEOUT_MS = envInt('SEND_MESSAGE_TIMEOUT_MS', 25000, 5000);
 // con backoff (60s, 120s, 240s... hasta 5 min) para no escalar el bloqueo.
 const pausaGlobal = crearPausaGlobal();
 
+const recentSentMessages = new Map();
+function recordSentMessage(res) {
+    const id = res?.key?.id;
+    const m = res?.message;
+    if (!id || !m) return;
+    recentSentMessages.set(id, { msg: m, ts: Date.now() });
+    if (recentSentMessages.size > 250) {
+        const oldest = recentSentMessages.keys().next().value;
+        recentSentMessages.delete(oldest);
+    }
+}
+
+function crearRetryCache(max = 500, ttlMs = 10 * 60 * 1000) {
+    const map = new Map();
+    return {
+        get(k) {
+            const e = map.get(k);
+            if (!e) return undefined;
+            if (Date.now() - e.ts > ttlMs) { map.delete(k); return undefined; }
+            return e.v;
+        },
+        set(k, v) {
+            map.set(k, { v, ts: Date.now() });
+            if (map.size > max) map.delete(map.keys().next().value);
+        },
+        del(k) { map.delete(k); },
+        flushAll() { map.clear(); }
+    };
+}
+const msgRetryCounterCache = crearRetryCache();
+
+function esErrorTransitorioEnvio(err) {
+    const code = Number(err?.data || err?.output?.statusCode || 0);
+    if (code === 400 || code === 401 || code === 403 || code === 404 || code === 463) return false;
+    const m = String(err?.message || '').toLowerCase();
+    return m.includes('timeout')
+        || m.includes('connection closed')
+        || m.includes('stream errored')
+        || m.includes('precondition required')
+        || m.includes('econnreset')
+        || m.includes('etimedout')
+        || m.includes('socket');
+}
+
 function sendMessageConTimeout(sock, chatId, content, options) {
     return Promise.race([
-        sock.sendMessage(chatId, content, options || {}),
+        sock.sendMessage(chatId, content, options || {}).then((res) => {
+            recordSentMessage(res);
+            return res;
+        }),
         new Promise((_, reject) => setTimeout(() => reject(new Error('sendMessage timeout')), SEND_MESSAGE_TIMEOUT_MS))
     ]);
 }
@@ -431,7 +478,27 @@ async function procesarColaSalida(sock, chatId) {
                     estado.lastSendAt = Date.now();
                     resolve(result);
                 } catch (e2) { reject(e2); }
+            } else if (esErrorTransitorioEnvio(e) && botState.isConnected) {
+                await new Promise(r => setTimeout(r, 1200));
+                try {
+                    let result;
+                    if (content && content._relay) {
+                        result = await Promise.race([
+                            sock.relayMessage(chatId, content._relayMsg, content._relayOpts || {}),
+                            new Promise((_, rej) => setTimeout(() => rej(new Error('relayMessage timeout')), SEND_MESSAGE_TIMEOUT_MS))
+                        ]);
+                    } else {
+                        result = await sendMessageConTimeout(sock, chatId, content, options);
+                    }
+                    antiBanGuard.registrarEnvio();
+                    estado.lastSendAt = Date.now();
+                    resolve(result);
+                } catch (e2) {
+                    recordInboxError('send_retry', e2.message);
+                    reject(e2);
+                }
             } else {
+                recordInboxError('send', e.message);
                 reject(e);
             }
         }
@@ -1076,7 +1143,27 @@ function unwrapMessage(raw) {
     return content;
 }
 
-const inboxDiag = { rawFrames: 0, upsertCount: 0, ciphertextCount: 0, statusAcked: 0, framesByTag: {}, baileysLogs: [], events: [] };
+const INVISIBLE_LEADING_RE = /^[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\s]+|[\u200B-\u200F\u202A-\u202E\u2060\uFEFF\s]+$/g;
+function limpiarInicioInvisible(s) {
+    return typeof s === 'string' ? s.replace(INVISIBLE_LEADING_RE, '') : '';
+}
+
+const inboxDiag = {
+    rawFrames: 0,
+    upsertCount: 0,
+    ciphertextCount: 0,
+    lateRecoveredCount: 0,
+    statusAcked: 0,
+    framesByTag: {},
+    baileysLogs: [],
+    events: [],
+    lastDrops: [],
+    lastErrors: []
+};
+function recordInboxError(cmd, reason) {
+    inboxDiag.lastErrors.push({ at: new Date().toISOString(), cmd: cmd || null, reason: String(reason || '').slice(0, 180) });
+    if (inboxDiag.lastErrors.length > 25) inboxDiag.lastErrors.shift();
+}
 function construirAckStatus(node) {
     if (!node || !node.attrs || !node.attrs.id || !node.attrs.from) return null;
     const { attrs } = node;
@@ -1094,8 +1181,13 @@ function construirAckStatus(node) {
     return stanza;
 }
 function logInboxDiag(entry) {
-    inboxDiag.events.push({ at: new Date().toISOString(), ...entry });
+    const item = { at: new Date().toISOString(), ...entry };
+    inboxDiag.events.push(item);
     if (inboxDiag.events.length > 30) inboxDiag.events.shift();
+    if (entry.drop) {
+        inboxDiag.lastDrops.push(item);
+        if (inboxDiag.lastDrops.length > 25) inboxDiag.lastDrops.shift();
+    }
 }
 function crearBaileysLogger() {
     const level = process.env.BAILEYS_LOG_LEVEL || 'warn';
@@ -1554,7 +1646,12 @@ async function startBot() {
         markOnlineOnConnect: false,
         syncFullHistory: false,
         generateHighQualityLinkPreview: false, // Ahorra CPU y RAM
-        getMessage: async () => undefined, // No retener mensajes viejos en RAM
+        msgRetryCounterCache,
+        getMessage: async (key) => {
+            const entry = key?.id ? recentSentMessages.get(key.id) : null;
+            if (entry && (Date.now() - entry.ts < 10 * 60 * 1000)) return entry.msg;
+            return undefined;
+        },
         cachedGroupMetadata: async (jid) => {
             if (!activeSock || !jid || !jid.endsWith('@g.us')) return undefined;
             return (await obtenerGroupMetadataCached(activeSock, jid)) || undefined;
@@ -1906,11 +2003,169 @@ async function startBot() {
     }, 5 * 60 * 1000);
 
     // --- MENSAJES ---
+    async function ingestarMensajeEntrante(sock, msg, ahora) {
+        // IGNORAR mensajes extremadamente viejos (más de 5 minutos) para evitar lag
+        const msgTime = Number(msg.messageTimestamp || 0);
+        if (msgTime && ahora - msgTime > 300) {
+            logInboxDiag({ isGroup: !!msg.key?.remoteJid?.endsWith('@g.us'), fromMe: !!msg.key?.fromMe, ageSec: ahora - msgTime, drop: 'too_old' });
+            return;
+        }
+
+        // Detectar uniones al grupo por stub (funciona sin ser admin).
+        const remoteJidStub = msg.key.remoteJid;
+        if (remoteJidStub?.endsWith('@g.us') && [27, 31, 71].includes(msg.messageStubType)) {
+            const partes = (msg.messageStubParameters || []).map(normWelcomeJid).filter(Boolean);
+            if (partes.length > 0) {
+                groupMetaCache.delete(remoteJidStub);
+                botState.adminCache.delete(remoteJidStub);
+                console.log(`👥 [STUB] Entrada de ${partes.length} usuario(s) a ${remoteJidStub}`);
+                const pendientes = await entradasNuevas(remoteJidStub, partes);
+                saludarEntradas(sock, remoteJidStub, pendientes);
+            }
+        }
+
+        // Salidas del grupo por stub (28=REMOVE, 32=LEAVE).
+        if (remoteJidStub?.endsWith('@g.us') && [28, 32].includes(msg.messageStubType)) {
+            const partes = (msg.messageStubParameters || []).map(normWelcomeJid).filter(Boolean);
+            if (partes.length > 0) {
+                groupMetaCache.delete(remoteJidStub);
+                botState.adminCache.delete(remoteJidStub);
+                console.log(`👋 [STUB] Salida de ${partes.length} usuario(s) de ${remoteJidStub}`);
+                const salientes = await salidasNuevas(remoteJidStub, partes);
+                despedirSalidas(sock, remoteJidStub, salientes);
+            }
+        }
+
+        // Sin cuerpo y sin stub de entrada/salida: no hay nada que procesar.
+        if (!msg.message) {
+            if (msg.messageStubType === 2) inboxDiag.ciphertextCount++;
+            logInboxDiag({ isGroup: !!msg.key?.remoteJid?.endsWith('@g.us'), fromMe: !!msg.key?.fromMe, stub: msg.messageStubType || null, drop: 'no_message' });
+            return;
+        }
+        const rawTipo = getContentType(msg.message);
+        if (IGNORED_WRAPPER_TYPES.has(rawTipo)) {
+            logInboxDiag({ isGroup: !!msg.key?.remoteJid?.endsWith('@g.us'), fromMe: !!msg.key?.fromMe, rawTipo, drop: 'ignored_wrapper' });
+            return;
+        }
+        const unwrappedMsg = unwrapMessage(msg.message);
+        if (unwrappedMsg && unwrappedMsg !== msg.message) msg.message = unwrappedMsg;
+        if (IGNORED_WRAPPER_TYPES.has(getContentType(msg.message))) {
+            logInboxDiag({ isGroup: !!msg.key?.remoteJid?.endsWith('@g.us'), fromMe: !!msg.key?.fromMe, rawTipo, drop: 'ignored_wrapper' });
+            return;
+        }
+
+        // Detectar mensajes de sistema de unión al grupo (alternativa sin ser admin)
+        const isGroupMsg = msg.key.remoteJid?.endsWith('@g.us');
+        if (isGroupMsg) {
+            const groupNotif = msg.message?.groupParticipantAddMessage ||
+                               msg.message?.groupParticipantAddedMessage;
+            if (groupNotif) {
+                const participants = groupNotif.participants || [];
+                const groupId = msg.key.remoteJid;
+                groupMetaCache.delete(groupId);
+                console.log(`👥 [SISTEMA] Detectada entrada de ${participants.length} usuario(s) a ${groupId}`);
+                const nuevos = await entradasNuevas(groupId, participants);
+                saludarEntradas(sock, groupId, nuevos);
+                return;
+            }
+        }
+
+        const chatId = msg.key.remoteJid;
+        const fromMe = msg.key.fromMe;
+
+        // 🔒 Descartar si este mensaje (por su ID unico) ya fue procesado recientemente
+        const msgId = msg.key.id;
+        if (msgId) {
+            if (mensajesProcesadosIds.has(msgId)) return;
+            mensajesProcesadosIds.set(msgId, Date.now());
+            if (mensajesProcesadosIds.size > 2000) {
+                const limite = Date.now() - TTL_DEDUP_MS;
+                for (const [id, ts] of mensajesProcesadosIds) {
+                    if (ts < limite) mensajesProcesadosIds.delete(id);
+                    if (mensajesProcesadosIds.size <= 1500) break;
+                }
+            }
+        }
+
+        const tipo = getContentType(msg.message);
+
+        let texto = '';
+        if (tipo === 'conversation') texto = msg.message.conversation || '';
+        else if (tipo === 'extendedTextMessage') texto = msg.message.extendedTextMessage?.text || '';
+        else if (tipo === 'imageMessage') texto = msg.message.imageMessage?.caption || '';
+        else if (tipo === 'videoMessage') texto = msg.message.videoMessage?.caption || '';
+        else if (tipo === 'documentMessage') texto = msg.message.documentMessage?.caption || '';
+        const textoLimpioIni = limpiarInicioInvisible(texto);
+
+        if (fromMe && !textoLimpioIni.startsWith('!')) return;
+
+        const sender = msg.key.participant || chatId;
+        const juegoActivo = botState.juegos[chatId];
+        let tieneMangaSesionUpsert = false;
+        if (botState.mangaSessions && botState.mangaSessions.size > 0) {
+            const TTL_MANGA_UPSERT = 5 * 60 * 1000;
+            const nowUpsert = Date.now();
+            for (const [k, s] of botState.mangaSessions.entries()) {
+                if (k.startsWith(`${chatId}_`) && (nowUpsert - s.ts <= TTL_MANGA_UPSERT)) {
+                    tieneMangaSesionUpsert = true;
+                    break;
+                }
+            }
+        }
+        let tieneNovelaSesionUpsert = false;
+        if (botState.novelaSessions && botState.novelaSessions.size > 0) {
+            const TTL_NOVELA_UPSERT = 5 * 60 * 1000;
+            const nowUpsertN = Date.now();
+            for (const [k, s] of botState.novelaSessions.entries()) {
+                if (k.startsWith(`${chatId}_`) && (nowUpsertN - s.ts <= TTL_NOVELA_UPSERT)) {
+                    tieneNovelaSesionUpsert = true;
+                    break;
+                }
+            }
+        }
+        const participaEnJuego = tieneMangaSesionUpsert || tieneNovelaSesionUpsert || (juegoActivo && (
+            juegoActivo.tipo === 'ahorcado' ||
+            (juegoActivo.responder && normJid(juegoActivo.responder) === normJid(sender)) ||
+            (juegoActivo.pareja && normJid(juegoActivo.pareja) === normJid(sender)) ||
+            (juegoActivo.solicitante && normJid(juegoActivo.solicitante) === normJid(sender))
+        ));
+        const isCommand = textoLimpioIni.startsWith('!');
+        const botBare = (sock.user?.id || '').split(':')[0];
+        const mentionedJid = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
+        const isMentioned = botBare && (
+            texto.includes(`@${botBare}`) ||
+            texto.toLowerCase().includes('diky') ||
+            mentionedJid.some(jid => jid.includes(botBare)) ||
+            msg.message?.extendedTextMessage?.contextInfo?.participant?.includes(botBare)
+        );
+
+        if (!isCommand && !participaEnJuego && !isMentioned) {
+            logInboxDiag({ isGroup: !!isGroupMsg, fromMe: !!fromMe, rawTipo, tipo, isCmd: false, drop: 'not_relevant' });
+            return;
+        }
+        logInboxDiag({ isGroup: !!isGroupMsg, fromMe: !!fromMe, rawTipo, tipo, isCmd: !!isCommand, drop: null });
+        const esStickerCmd = /^!(sa|s|sticker)(\s|$)/i.test(textoLimpioIni);
+        (async () => {
+            if (!esStickerCmd) {
+                const okSlot = await adquirirSlotMensaje();
+                if (!okSlot) return;
+            }
+            try {
+                await procesarMensaje(sock, msg);
+                botState.msgCount++;
+            } catch (e) {
+                console.error('❌ Error procesando mensaje:', e.message);
+                recordInboxError(isCommand ? textoLimpioIni.split(/\s+/)[0] : 'msg', e.message);
+            } finally {
+                if (!esStickerCmd) liberarSlotMensaje();
+            }
+        })();
+    }
+
     sock.ev.on('messages.upsert', async (upsert) => {
         inboxDiag.upsertCount += (upsert.messages || []).length;
         // CRÍTICO: Solo procesar mensajes NUEVOS. 'append' es historial de WhatsApp y causa
-        // respuestas duplicadas o perdidas. Sin este filtro, el bot procesa mensajes viejos
-        // como si fueran nuevos cada vez que reconecta.
+        // respuestas duplicadas o perdidas.
         if (upsert.type !== 'notify') {
             if ((upsert.messages || []).length > 0) {
                 logInboxDiag({ upsertType: upsert.type, count: upsert.messages.length, drop: 'non_notify' });
@@ -1922,175 +2177,7 @@ async function startBot() {
         const ahora = Math.floor(Date.now() / 1000);
 
         for (const msg of messages) {
-            // IGNORAR mensajes extremadamente viejos (más de 5 minutos) para evitar lag
-            const msgTime = Number(msg.messageTimestamp || 0);
-            if (msgTime && ahora - msgTime > 300) {
-                logInboxDiag({ isGroup: !!msg.key?.remoteJid?.endsWith('@g.us'), fromMe: !!msg.key?.fromMe, ageSec: ahora - msgTime, drop: 'too_old' });
-                continue;
-            }
-
-            // Detectar uniones al grupo por stub (funciona sin ser admin).
-            // Estos avisos suelen venir SIN msg.message (solo stub), así que se
-            // revisan ANTES del filtro `if (!msg.message)`. Tipos según
-            // Baileys WAProto: 27=ADD, 31=INVITE, 71=ADD_REQUEST_JOIN.
-            const remoteJidStub = msg.key.remoteJid;
-            if (remoteJidStub?.endsWith('@g.us') && [27, 31, 71].includes(msg.messageStubType)) {
-                const partes = (msg.messageStubParameters || []).map(normWelcomeJid).filter(Boolean);
-                if (partes.length > 0) {
-                    groupMetaCache.delete(remoteJidStub);
-                    botState.adminCache.delete(remoteJidStub);
-                    console.log(`👥 [STUB] Entrada de ${partes.length} usuario(s) a ${remoteJidStub}`);
-                    const pendientes = await entradasNuevas(remoteJidStub, partes);
-                    saludarEntradas(sock, remoteJidStub, pendientes);
-                }
-            }
-
-            // Salidas del grupo por stub (28=REMOVE, 32=LEAVE).
-            if (remoteJidStub?.endsWith('@g.us') && [28, 32].includes(msg.messageStubType)) {
-                const partes = (msg.messageStubParameters || []).map(normWelcomeJid).filter(Boolean);
-                if (partes.length > 0) {
-                    groupMetaCache.delete(remoteJidStub);
-                    botState.adminCache.delete(remoteJidStub);
-                    console.log(`👋 [STUB] Salida de ${partes.length} usuario(s) de ${remoteJidStub}`);
-                    const salientes = await salidasNuevas(remoteJidStub, partes);
-                    despedirSalidas(sock, remoteJidStub, salientes);
-                }
-            }
-
-            // Sin cuerpo y sin stub de entrada/salida: no hay nada que procesar.
-            if (!msg.message) {
-                if (msg.messageStubType === 2) inboxDiag.ciphertextCount++;
-                logInboxDiag({ isGroup: !!msg.key?.remoteJid?.endsWith('@g.us'), fromMe: !!msg.key?.fromMe, stub: msg.messageStubType || null, drop: 'no_message' });
-                continue;
-            }
-            const rawTipo = getContentType(msg.message);
-            if (IGNORED_WRAPPER_TYPES.has(rawTipo)) {
-                logInboxDiag({ isGroup: !!msg.key?.remoteJid?.endsWith('@g.us'), fromMe: !!msg.key?.fromMe, rawTipo, drop: 'ignored_wrapper' });
-                continue;
-            }
-            const unwrappedMsg = unwrapMessage(msg.message);
-            if (unwrappedMsg && unwrappedMsg !== msg.message) msg.message = unwrappedMsg;
-            if (IGNORED_WRAPPER_TYPES.has(getContentType(msg.message))) {
-                logInboxDiag({ isGroup: !!msg.key?.remoteJid?.endsWith('@g.us'), fromMe: !!msg.key?.fromMe, rawTipo, drop: 'ignored_wrapper' });
-                continue;
-            }
-
-            // Detectar mensajes de sistema de unión al grupo (alternativa sin ser admin)
-            const isGroupMsg = msg.key.remoteJid?.endsWith('@g.us');
-            if (isGroupMsg) {
-                const groupNotif = msg.message?.groupParticipantAddMessage || 
-                                   msg.message?.groupParticipantAddedMessage;
-                if (groupNotif) {
-                    const participants = groupNotif.participants || [];
-                    const groupId = msg.key.remoteJid;
-                    groupMetaCache.delete(groupId);
-                    console.log(`👥 [SISTEMA] Detectada entrada de ${participants.length} usuario(s) a ${groupId}`);
-                    const nuevos = await entradasNuevas(groupId, participants);
-                    saludarEntradas(sock, groupId, nuevos);
-                    continue; // No procesar como mensaje normal
-                }
-            }
-
-            const chatId = msg.key.remoteJid;
-            const fromMe = msg.key.fromMe;
-
-            // 🔒 Descartar si este mensaje (por su ID unico) ya fue procesado
-            // recientemente — evita doble ejecucion cuando WhatsApp reenvia el
-            // mismo mensaje tras una reconexion del socket.
-            const msgId = msg.key.id;
-            if (msgId) {
-                if (mensajesProcesadosIds.has(msgId)) continue;
-                mensajesProcesadosIds.set(msgId, Date.now());
-                // Tope duro: el barrido periódico corre cada 5 min, así que en
-                // ráfagas muy grandes el Map podía crecer sin límite.
-                if (mensajesProcesadosIds.size > 2000) {
-                    const limite = Date.now() - TTL_DEDUP_MS;
-                    for (const [id, ts] of mensajesProcesadosIds) {
-                        if (ts < limite) mensajesProcesadosIds.delete(id);
-                        if (mensajesProcesadosIds.size <= 1500) break;
-                    }
-                }
-            }
-
-            const tipo = getContentType(msg.message);
-
-            let texto = '';
-            if (tipo === 'conversation') texto = msg.message.conversation || '';
-            else if (tipo === 'extendedTextMessage') texto = msg.message.extendedTextMessage?.text || '';
-            else if (tipo === 'imageMessage') texto = msg.message.imageMessage?.caption || '';
-            else if (tipo === 'videoMessage') texto = msg.message.videoMessage?.caption || '';
-            else if (tipo === 'documentMessage') texto = msg.message.documentMessage?.caption || '';
-
-            // Ignorar lo que sale del propio teléfono vinculado (fromMe), SALVO
-            // comandos: el dueño suele probar el bot desde ese mismo celular y
-            // si no, su !s (incluso respondido a sus propias fotos) se descarta
-            // en silencio. Los mensajes casuales fromMe sí se siguen ignorando
-            // para no ensuciar nombres/stats con el pushName del perfil del bot.
-            if (fromMe && !texto.trim().startsWith('!')) continue;
-
-            const sender = msg.key.participant || chatId;
-            const juegoActivo = botState.juegos[chatId];
-            let tieneMangaSesionUpsert = false;
-            if (botState.mangaSessions && botState.mangaSessions.size > 0) {
-                const TTL_MANGA_UPSERT = 5 * 60 * 1000;
-                const nowUpsert = Date.now();
-                for (const [k, s] of botState.mangaSessions.entries()) {
-                    if (k.startsWith(`${chatId}_`) && (nowUpsert - s.ts <= TTL_MANGA_UPSERT)) {
-                        tieneMangaSesionUpsert = true;
-                        break;
-                    }
-                }
-            }
-            let tieneNovelaSesionUpsert = false;
-            if (botState.novelaSessions && botState.novelaSessions.size > 0) {
-                const TTL_NOVELA_UPSERT = 5 * 60 * 1000;
-                const nowUpsertN = Date.now();
-                for (const [k, s] of botState.novelaSessions.entries()) {
-                    if (k.startsWith(`${chatId}_`) && (nowUpsertN - s.ts <= TTL_NOVELA_UPSERT)) {
-                        tieneNovelaSesionUpsert = true;
-                        break;
-                    }
-                }
-            }
-            const participaEnJuego = tieneMangaSesionUpsert || tieneNovelaSesionUpsert || (juegoActivo && (
-                juegoActivo.tipo === 'ahorcado' ||
-                (juegoActivo.responder && normJid(juegoActivo.responder) === normJid(sender)) ||
-                (juegoActivo.pareja && normJid(juegoActivo.pareja) === normJid(sender)) ||
-                (juegoActivo.solicitante && normJid(juegoActivo.solicitante) === normJid(sender))
-            ));
-            const isCommand = texto.trim().startsWith('!');
-            const botBare = (sock.user?.id || '').split(':')[0];
-            const mentionedJid = msg.message?.extendedTextMessage?.contextInfo?.mentionedJid || [];
-            const isMentioned = botBare && (
-                texto.includes(`@${botBare}`) ||
-                texto.toLowerCase().includes('diky') ||
-                mentionedJid.some(jid => jid.includes(botBare)) ||
-                msg.message?.extendedTextMessage?.contextInfo?.participant?.includes(botBare)
-            );
-
-            if (!isCommand && !participaEnJuego && !isMentioned) {
-                logInboxDiag({ isGroup: !!isGroupMsg, fromMe: !!fromMe, rawTipo, tipo, isCmd: false, drop: 'not_relevant' });
-                continue;
-            }
-            logInboxDiag({ isGroup: !!isGroupMsg, fromMe: !!fromMe, rawTipo, tipo, isCmd: !!isCommand, drop: null });
-            // Carril independiente para !s / !sticker: su concurrencia ya está
-            // regulada por stickerPool (PC + Render). No debe ocupar slots de
-            // adquirirSlotMensaje() para no frenar !ping/!menu/juegos bajo ráfagas.
-            const esStickerCmd = /^!(sa|s|sticker)(\s|$)/i.test(texto.trim());
-            (async () => {
-                if (!esStickerCmd) {
-                    const okSlot = await adquirirSlotMensaje();
-                    if (!okSlot) return;
-                }
-                try {
-                    await procesarMensaje(sock, msg);
-                    botState.msgCount++;
-                } catch (e) {
-                    console.error('❌ Error procesando mensaje:', e.message);
-                } finally {
-                    if (!esStickerCmd) liberarSlotMensaje();
-                }
-            })();
+            await ingestarMensajeEntrante(sock, msg, ahora);
         }
     });
 
@@ -2123,9 +2210,19 @@ async function startBot() {
     });
 
     let last463RefreshAt = 0;
-    sock.ev.on('messages.update', (updates) => {
+    sock.ev.on('messages.update', async (updates) => {
         let hubo463 = false;
+        const ahora = Math.floor(Date.now() / 1000);
         for (const u of updates || []) {
+            if (u?.update?.message && u?.key?.id && !mensajesProcesadosIds.has(u.key.id)) {
+                inboxDiag.lateRecoveredCount++;
+                await ingestarMensajeEntrante(sock, {
+                    key: u.key,
+                    message: u.update.message,
+                    messageTimestamp: u.update.messageTimestamp || ahora,
+                    pushName: u.update.pushName || ''
+                }, ahora).catch(() => { });
+            }
             if (!esActualizacion463(u)) continue;
             reachout.bloqueos463++;
             hubo463 = true;
@@ -2240,6 +2337,7 @@ async function procesarMensaje(sock, msg) {
         else if (msgType === 'imageMessage') txt = msg.message.imageMessage?.caption || '';
         else if (msgType === 'videoMessage') txt = msg.message.videoMessage?.caption || '';
         else if (msgType === 'documentMessage') txt = msg.message.documentMessage?.caption || '';
+        txt = limpiarInicioInvisible(txt);
         const pushName = msg.pushName || '';
 
         const cleanTxt = (rust && typeof rust.normalizarComando === 'function')
@@ -2383,14 +2481,14 @@ async function procesarMensaje(sock, msg) {
                 if (cachedMeta?.participants) {
                     lista = normalizarAdminsMeta(cachedMeta.participants);
                     botState.adminCache.set(chatId, { admins: lista, time: Date.now() });
-                } else if (ahora - lastFetch >= ADMIN_FETCH_MIN_MS) {
+                } else if (!lista || (ahora - lastFetch >= ADMIN_FETCH_MIN_MS)) {
                     adminFetchAt.set(chatId, ahora);
                     const metadata = await obtenerGroupMetadataCached(sock, chatId);
                     if (metadata?.participants) {
                         lista = normalizarAdminsMeta(metadata.participants);
                     }
-                } else if (!lista) {
-                    // Throttle activo y sin caché: refresco en segundo plano
+                } else {
+                    // Throttle activo con caché previa: refresco en segundo plano
                     obtenerGroupMetadataCached(sock, chatId).catch(() => { });
                 }
             }
@@ -2465,6 +2563,7 @@ async function procesarMensaje(sock, msg) {
             }
             const comandosValidos = [
                 '!menu', '!menu2', '!help', '!ping', '!s', '!sticker', '!sa', '!v', '!toimg', '!ascii', // !sa: sticker con audio, comando separado
+                '!efecto', '!efectos', '!invertir', '!pixel', '!blur', '!gris', '!sepia', '!espejo', '!rotar', '!circulo', '!deepfry', '!meme', '!optimizar',
                 '!profile', '!p', '!perfil', '!config', '!marry', '!divorce',
                 '!catalogo', '!manga', '!modomanga', '!leer', '!buscar', '!recomanga', '!parar', '!setmanga', '!sincronizar',
                 '!decir', '!setdecir', '!letra', '!waifu', '!trace', '!personaje', '!anime', '!proximo', '!estrenos', '!temporada', '!wiki', '!estudio', '!recomendar', '!random',
@@ -2832,6 +2931,7 @@ async function procesarMensaje(sock, msg) {
                     if (mExecuted) return;
                 } catch (e) {
                     console.error(`Error en handler ${start}:`, e.message);
+                    recordInboxError(start, e.message);
                 } finally {
                     // SIEMPRE liberar el slot, sin importar si hubo error o no
                     if (isHeavy) liberarSlotHeavy();
