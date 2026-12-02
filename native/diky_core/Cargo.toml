@@ -1,0 +1,25 @@
+[package]
+name = "diky_core"
+version = "4.2.0"
+edition = "2021"
+
+[lib]
+name = "diky_core"
+crate-type = ["cdylib"]
+
+[dependencies]
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp"] }
+fast_image_resize = { version = "5", features = ["image"] }
+webp = "0.3"
+resvg = "0.45"
+lopdf = "0.34"
+flate2 = "1.0"
+nucleo-matcher = "0.3"
+rayon = "1.10"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

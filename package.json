@@ -1,11 +1,15 @@
 {
-  "name": "neko-manga-bot",
-  "version": "11.8.1",
-  "description": "Bot de WhatsApp para Mangas - Neko Engine v11.1 (Baileys + Turso)",
+  "name": "neko-manga-bot-v4",
+  "version": "12.0.0",
+  "description": "Bot de WhatsApp Hibrido v4 (Baileys + Rust N-API + Turso)",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",
     "worker": "node worker-pc.js",
+    "build:rust": "cargo build --release --offline --manifest-path native/diky_core/Cargo.toml && node -e \"require('fs').copyFileSync('native/diky_core/target/release/diky_core.dll','native/diky_core.node')\"",
+    "test:rust": "cargo test --offline --manifest-path native/diky_core/Cargo.toml && node scripts/test-rust-parity.js",
+    "test:v4": "node scripts/test-all-commands-v4.js",
+    "bench:v4": "node scripts/bench-v3-vs-v4.js",
     "test": "node scripts/smoke-test.js && node scripts/test-menu.js && node scripts/test-kick-lote.js && node scripts/test-bienvenida.js",
     "test-stickers": "node scripts/test-sticker-audio.js && node scripts/test-sticker-sa.js && node scripts/test-sticker-cache.js",
     "test-sa": "node scripts/test-sticker-sa.js",
@@ -17,7 +21,7 @@
   "dependencies": {
     "@hapi/boom": "^10.0.1",
     "@libsql/client": "^0.17.0",
-    "@whiskeysockets/baileys": "^7.0.0-rc14",
+    "@whiskeysockets/baileys": "^7.0.0",
     "axios": "^1.14.0",
     "dotenv": "^16.4.5",
     "node-webpmux": "^3.2.1",

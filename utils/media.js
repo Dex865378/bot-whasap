@@ -9,8 +9,29 @@ const { promisify } = require('util');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { native: rust } = require('./rustBridge');
 
 const execFileAsync = promisify(execFile);
+
+function inspeccionarMedia(buffer, comoVideo = false) {
+    if (rust && typeof rust.inspeccionarMedia === 'function' && Buffer.isBuffer(buffer)) {
+        return rust.inspeccionarMedia(buffer, !!comoVideo);
+    }
+    const gif = esGif(buffer);
+    const webp = esWebp(buffer);
+    const webpAnim = esWebpAnimado(buffer);
+    const mp4 = esMp4(buffer);
+    return {
+        esGif: gif,
+        esWebp: webp,
+        esWebpAnimado: webpAnim,
+        esMp4: mp4,
+        esAnimado: gif || webpAnim || mp4,
+        width: 0,
+        height: 0,
+        ext: !comoVideo ? 'png' : (gif ? 'gif' : (webp ? 'webp' : 'mp4'))
+    };
+}
 
 function esGif(buffer) {
     return !!buffer && buffer.length > 3 && buffer[0] === 0x47 && buffer[1] === 0x49 && buffer[2] === 0x46; // GIF8
@@ -18,19 +39,19 @@ function esGif(buffer) {
 
 function esWebp(buffer) {
     if (!buffer || buffer.length < 12) return false;
-    return buffer.subarray(0, 4).toString('latin1') === 'RIFF' &&
-        buffer.subarray(8, 12).toString('latin1') === 'WEBP';
+    return buffer[0] === 0x52 && buffer[1] === 0x49 && buffer[2] === 0x46 && buffer[3] === 0x46 &&
+        buffer[8] === 0x57 && buffer[9] === 0x45 && buffer[10] === 0x42 && buffer[11] === 0x50;
 }
 
 // Un WebP animado lleva el chunk 'ANIM' en la cabecera (después de VP8X).
 function esWebpAnimado(buffer) {
     if (!esWebp(buffer)) return false;
-    const cabecera = buffer.subarray(0, Math.min(buffer.length, 64)).toString('latin1');
-    return cabecera.includes('ANIM');
+    return buffer.subarray(0, Math.min(buffer.length, 64)).includes('ANIM');
 }
 
 function esMp4(buffer) {
-    return !!buffer && buffer.length > 12 && buffer.subarray(4, 8).toString('latin1') === 'ftyp';
+    return !!buffer && buffer.length > 12 &&
+        buffer[4] === 0x66 && buffer[5] === 0x74 && buffer[6] === 0x79 && buffer[7] === 0x70;
 }
 
 function esBufferAnimado(buffer) {
@@ -57,6 +78,9 @@ function chunksWebp(buffer, desde = 0) {
 }
 
 function primerFrameWebp(buffer) {
+    if (rust && typeof rust.primerFrameWebp === 'function' && Buffer.isBuffer(buffer)) {
+        return rust.primerFrameWebp(buffer);
+    }
     if (!buffer || buffer.length < 20) return null;
     if (buffer.toString('latin1', 0, 4) !== 'RIFF' || buffer.toString('latin1', 8, 12) !== 'WEBP') return null;
     const anmf = chunksWebp(buffer, 12).find(c => c.id === 'ANMF');
@@ -141,4 +165,4 @@ async function extraerAudioSticker(buffer, ffmpegPath = 'ffmpeg', maxSegundos = 
     }
 }
 
-module.exports = { esGif, esWebp, esWebpAnimado, esMp4, esBufferAnimado, extParaBuffer, primerFrameWebp, extraerAudioSticker };
+module.exports = { esGif, esWebp, esWebpAnimado, esMp4, esBufferAnimado, extParaBuffer, primerFrameWebp, extraerAudioSticker, inspeccionarMedia };

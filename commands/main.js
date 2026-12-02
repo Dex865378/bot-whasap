@@ -11,6 +11,11 @@ const { enviarStickerConSonido, enviarStickerPreSubido } = require('../utils/sti
 const { construirClaveCache, obtenerStickerCache, guardarStickerCache, borrarStickerCache } = require('../utils/stickerCache');
 const { STICKER_MAX_SEGUNDOS } = require('../utils/stickerProcessor');
 
+// Evita convertir y enviar dos veces el mismo archivo si llegan dos eventos en paralelo
+// antes de que el primero termine y entre en stickers_cache.
+const STICKER_INFLIGHT_TTL_MS = 120000;
+const stickersEnProceso = new Map();
+
 function serializarMediaProto(mediaObj, tipoClave) {
     try {
         if (!mediaObj || (!mediaObj.url && !mediaObj.directPath) || !mediaObj.mediaKey) return null;
@@ -677,6 +682,22 @@ module.exports = {
                     .catch(e => console.warn('[STICKER] No se pudo guardar cache:', e.message));
             };
 
+            const inflightKey = claveCache ? `${chatId}|${claveCache}` : null;
+            if (inflightKey) {
+                const ahoraInflight = Date.now();
+                const tsPrev = stickersEnProceso.get(inflightKey);
+                if (tsPrev && (ahoraInflight - tsPrev < STICKER_INFLIGHT_TTL_MS)) {
+                    console.log('[STICKER] Mismo archivo ya en proceso en este chat; se ignora duplicado.');
+                    return;
+                }
+                stickersEnProceso.set(inflightKey, ahoraInflight);
+                if (stickersEnProceso.size > 200) {
+                    for (const [k, ts] of stickersEnProceso) {
+                        if (ahoraInflight - ts > STICKER_INFLIGHT_TTL_MS) stickersEnProceso.delete(k);
+                    }
+                }
+            }
+
             try {
                 let stiker = null;
                 let audio = null;
@@ -780,6 +801,7 @@ module.exports = {
 
                 if (audio && audio.buffer && audio.buffer.length && audio.waveform && audio.waveform.length) {
                     const enviado = await enviarStickerConSonido(sock, chatId, stiker, audio, msg, FFMPEG_PATH);
+                    if (enviado?.__envioIncierto) return;
                     if (enviado) {
                         guardarCacheSticker(enviado.message?.stickerMessage, true);
                         console.log(`[STICKER] Enviado con sonido (${Math.round(audio.buffer.length / 1024)} KB, ${Math.round(audio.segundos || 0)}s, waveform: ${audio.waveform.length}B).`);
@@ -800,6 +822,7 @@ module.exports = {
                 console.error('[STICKER] Error:', e.message);
                 return sock.sendMessage(chatId, { text: 'Error al crear sticker.' });
             } finally {
+                if (inflightKey) stickersEnProceso.delete(inflightKey);
                 if (typeof limpiarCachePostSticker === 'function') {
                     Promise.resolve(limpiarCachePostSticker()).catch(() => { });
                 }
@@ -851,6 +874,18 @@ module.exports = {
                 // extrae el primer frame del contenedor en JS y ese frame, que
                 // ya es un WebP fijo, sí lo convierte ffmpeg.
                 const esAnim = sticker.isAnimated === true || esWebpAnimado(buffer);
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.webpAPngAsync === 'function') {
+                    const pngRust = await rust.webpAPngAsync(buffer).catch(() => null);
+                    if (Buffer.isBuffer(pngRust) && pngRust.length > 0) {
+                        return sock.sendMessage(chatId, {
+                            image: pngRust,
+                            caption: esAnim
+                                ? '🖼️ Sticker animado convertido a imagen (primer frame).'
+                                : '🖼️ Sticker convertido a imagen.'
+                        }, { quoted: msg });
+                    }
+                }
                 let entrada = buffer;
                 if (esAnim) {
                     const frame = primerFrameWebp(buffer);

@@ -11,6 +11,8 @@
  * el metadato. Nunca tumba el envío.
  */
 
+const { native: rust } = require('./rustBridge');
+
 const LINK_GRUPO_WA = 'https://chat.whatsapp.com/FnlDPohM4J9F4M8ebaaXgT';
 const LINK_DISCORD = 'https://discord.gg/bJVq2seCJe';
 // Exactamente como lo pidió el usuario: línea 1 el grupo de WhatsApp,
@@ -25,6 +27,10 @@ function getImage() {
 }
 
 function construirExif(pack, autor) {
+    if (rust && typeof rust.construirExif === 'function') {
+        const res = rust.construirExif(String(pack), String(autor));
+        if (res) return res;
+    }
     // Estructura TIFF que espera WhatsApp (misma de wa-sticker-formatter):
     // 22 bytes de cabecera + JSON, con el largo del JSON en el offset 14.
     const json = JSON.stringify({
@@ -53,7 +59,11 @@ function construirExif(pack, autor) {
 async function agregarExifSticker(webp, pack = NOMBRE_PACK, autor = AUTOR_PACK) {
     try {
         if (!webp || webp.length < 12) return webp;
-        if (webp.slice(0, 4).toString('ascii') !== 'RIFF') return webp;
+        if (webp[0] !== 0x52 || webp[1] !== 0x49 || webp[2] !== 0x46 || webp[3] !== 0x46) return webp;
+        if (rust && typeof rust.agregarExifWebp === 'function') {
+            const outRust = rust.agregarExifWebp(webp, String(pack), String(autor));
+            if (outRust && outRust.length) return outRust;
+        }
         const img = new (getImage())();
         await img.load(webp);
         img.exif = construirExif(pack, autor);

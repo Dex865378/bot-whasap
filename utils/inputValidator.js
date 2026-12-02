@@ -3,6 +3,8 @@
  * Previene crashes por datos inesperados
  */
 
+const { native: rust } = require('./rustBridge');
+
 class InputValidator {
     static validateString(value, fieldName, options = {}) {
         const { min = 1, max = 1000, required = true } = options;
@@ -128,6 +130,9 @@ class InputValidator {
         } = options;
         
         if (typeof str !== 'string') return '';
+        if (rust && typeof rust.sanitizarTexto === 'function') {
+            return rust.sanitizarTexto(str, !!removeHtml, !!trim, Number(maxLength) || 1000, !!allowNewlines);
+        }
         
         let sanitized = str;
         

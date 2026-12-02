@@ -96,13 +96,22 @@ function normalizarSticker(stickerMsg) {
     return copia;
 }
 
-// Las URLs de WhatsApp llevan un `oe` (expiración en hex). Si ya venció, el
-// receptor no podría descargar el media aunque el relay acepte el mensaje.
+// Las URLs de WhatsApp llevan un `oe` (expiración en hex). Parsing directo sin RegExp.
 function urlVigente(valor) {
     if (!valor || typeof valor !== 'string') return true;
-    const m = /[?&]oe=([0-9a-f]+)/i.exec(valor);
-    if (!m) return true;
-    const expira = parseInt(m[1], 16);
+    let idx = valor.indexOf('?oe=');
+    if (idx === -1) idx = valor.indexOf('&oe=');
+    if (idx === -1) return true;
+    const start = idx + 4;
+    let end = start;
+    while (end < valor.length) {
+        const c = valor.charCodeAt(end);
+        const isHex = (c >= 48 && c <= 57) || (c >= 65 && c <= 70) || (c >= 97 && c <= 102);
+        if (!isHex) break;
+        end++;
+    }
+    if (end === start) return true;
+    const expira = parseInt(valor.slice(start, end), 16);
     if (!Number.isFinite(expira)) return true;
     return expira * 1000 > Date.now() + 60000;
 }

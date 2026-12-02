@@ -4,6 +4,7 @@
  */
 
 const { LRUCache } = require('./lruCache');
+const { native: rust } = require('./rustBridge');
 
 class RateLimiter {
     constructor() {
@@ -24,8 +25,11 @@ class RateLimiter {
             'group:heavy': { max: 10, window: 60000 },    // 10 pesados/min por grupo
         };
         
-        // Almacén de ventanas deslizantes
-        this.windows = new LRUCache(10000, 120000); // 10k entries, 2min TTL
+        this._rustId = rust && typeof rust.rlCreate === 'function'
+            ? rust.rlCreate(10000, 120000)
+            : 0;
+        // Almacén de ventanas deslizantes (fallback si no hay nativo)
+        this.windows = this._rustId ? null : new LRUCache(10000, 120000);
     }
     
     /**
@@ -42,6 +46,9 @@ class RateLimiter {
         
         const windowKey = `${category}:${key}`;
         const now = Date.now();
+        if (this._rustId) {
+            return rust.rlCheck(this._rustId, windowKey, limit.max, limit.window, now);
+        }
         
         // Obtener ventana actual
         let window = this.windows.get(windowKey);
@@ -88,6 +95,10 @@ class RateLimiter {
         
         const windowKey = `${category}:${key}`;
         const now = Date.now();
+        if (this._rustId) {
+            rust.rlIncrement(this._rustId, windowKey, limit.window, now);
+            return;
+        }
         
         let window = this.windows.get(windowKey);
         if (!window) {
@@ -111,6 +122,9 @@ class RateLimiter {
         
         const windowKey = `${category}:${key}`;
         const now = Date.now();
+        if (this._rustId) {
+            return rust.rlStatus(this._rustId, windowKey, limit.max, limit.window, now);
+        }
         
         let window = this.windows.get(windowKey);
         if (!window) {
@@ -140,7 +154,12 @@ class RateLimiter {
      * Limpia ventanas expiradas (llamar periódicamente)
      */
     cleanup() {
-        // LRU ya maneja expiración automática
+        if (this._rustId) {
+            return {
+                size: rust.rlSize(this._rustId),
+                maxSize: 10000
+            };
+        }
         const stats = this.windows.stats();
         return {
             size: stats.size,

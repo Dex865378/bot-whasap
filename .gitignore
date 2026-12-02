@@ -23,3 +23,8 @@ cookies.txt
 
 .codegraph/
 .cursor/
+
+# Rust build artifacts, vendored crates y binarios locales
+native/diky_core/target/
+native/diky_core/vendor/
+native/*.node

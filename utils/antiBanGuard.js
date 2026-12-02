@@ -109,7 +109,9 @@ function crearPresupuestoCuenta(opts = {}) {
     const fixedMin = Number(opts.maxPorMin) > 0 ? Number(opts.maxPorMin) : null;
     const fixedHora = Number(opts.maxPorHora) > 0 ? Number(opts.maxPorHora) : null;
 
-    const envios = []; // timestamps ascendentes dentro de la última hora
+    // Buffer circular con índice head (evita splice O(N) y cruces N-API repetidos por timestamp)
+    const envios = [];
+    let head = 0;
     const despedidasSuprimidas = new Map(); // groupId -> untilTs
     const stats = {
         frenosSuaves: 0,
@@ -119,15 +121,17 @@ function crearPresupuestoCuenta(opts = {}) {
 
     function podar(t) {
         const limiteHora = t - MS_HORA;
-        let idx = 0;
-        while (idx < envios.length && envios[idx] <= limiteHora) idx++;
-        if (idx > 0) envios.splice(0, idx);
+        while (head < envios.length && envios[head] <= limiteHora) head++;
+        if (head > 512 && head * 2 >= envios.length) {
+            envios.splice(0, head);
+            head = 0;
+        }
     }
 
     function contarUltimoMinuto(t) {
         const limiteMin = t - MS_MIN;
         let count = 0;
-        for (let i = envios.length - 1; i >= 0; i--) {
+        for (let i = envios.length - 1; i >= head; i--) {
             if (envios[i] > limiteMin) count++;
             else break;
         }
@@ -153,7 +157,7 @@ function crearPresupuestoCuenta(opts = {}) {
             podar(t);
             const perfil = getPerfil();
             const enMin = contarUltimoMinuto(t);
-            const enHora = envios.length;
+            const enHora = envios.length - head;
 
             if (enMin >= perfil.maxPorMin) {
                 const idxViejoMin = envios.length - perfil.maxPorMin;
@@ -163,7 +167,7 @@ function crearPresupuestoCuenta(opts = {}) {
                 continue;
             }
             if (enHora >= perfil.maxPorHora) {
-                const espera = Math.min(65000, Math.max(2000, (envios[0] + MS_HORA) - t + 250));
+                const espera = Math.min(65000, Math.max(2000, (envios[head] + MS_HORA) - t + 250));
                 stats.frenosDuros++;
                 await sleep(espera);
                 continue;
@@ -189,7 +193,7 @@ function crearPresupuestoCuenta(opts = {}) {
         podar(t);
         const perfil = getPerfil();
         const enMin = contarUltimoMinuto(t);
-        return enMin < Math.max(1, Math.floor(perfil.maxPorMin * 0.8)) && envios.length < perfil.maxPorHora;
+        return enMin < Math.max(1, Math.floor(perfil.maxPorMin * 0.8)) && (envios.length - head) < perfil.maxPorHora;
     }
 
     function suprimirDespedidas(groupId, duracionMs = 45000) {
@@ -220,7 +224,7 @@ function crearPresupuestoCuenta(opts = {}) {
             diaWarmup: perfil.dia,
             msgsUltimoMin: contarUltimoMinuto(t),
             maxPorMin: perfil.maxPorMin,
-            msgsUltimaHora: envios.length,
+            msgsUltimaHora: envios.length - head,
             maxPorHora: perfil.maxPorHora,
             maxKick: perfil.maxKick,
             queueBaseMs: perfil.queueBaseMs,

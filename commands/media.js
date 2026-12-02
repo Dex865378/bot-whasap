@@ -75,6 +75,23 @@ function partirTextoTTS(texto, max = 190) {
     return trozos.length ? trozos : ['...'];
 }
 
+let _fuzzyCacheKey = '';
+let _fuzzyIndexId = 0;
+
+function obtenerFuzzyIndex(catalogo) {
+    const { native: rust } = require('../utils/rustBridge');
+    if (!rust) return { rust: null, indexId: 0 };
+    if (typeof rust.fuzzyIndexCreate === 'function' && typeof rust.fuzzyIndexQuery === 'function') {
+        const key = `${catalogo.length}:${catalogo[0]?.codigo || ''}:${catalogo[catalogo.length - 1]?.codigo || ''}`;
+        if (!_fuzzyIndexId || _fuzzyCacheKey !== key) {
+            _fuzzyIndexId = rust.fuzzyIndexCreate(catalogo.map(x => x.titulo || ''));
+            _fuzzyCacheKey = key;
+        }
+        return { rust, indexId: _fuzzyIndexId };
+    }
+    return { rust, indexId: 0 };
+}
+
 module.exports = {
     name: 'media',
     isMultiple: true,
@@ -521,8 +538,24 @@ El bot traduce tu texto y lo dice en voz alta.
 
         // !buscar
         if (start === '!buscar') {
-            const q = args.join(' ').toLowerCase();
-            const res = cargarMangasLocal().filter(x => x.titulo.toLowerCase().includes(q));
+            const q = args.join(' ').trim();
+            const qLower = q.toLowerCase();
+            const catalogo = cargarMangasLocal();
+            const res = catalogo.filter(x => x.titulo.toLowerCase().includes(qLower));
+            if (res.length === 0 && q) {
+                const { rust, indexId } = obtenerFuzzyIndex(catalogo);
+                const hits = indexId
+                    ? rust.fuzzyIndexQuery(indexId, q, 5)
+                    : (rust && typeof rust.buscarFuzzy === 'function' ? rust.buscarFuzzy(q, catalogo.map(x => x.titulo), 5) : []);
+                if (hits && hits.length > 0) {
+                    let l = '📚 *Coincidencias aproximadas:*\n';
+                    hits.forEach(h => {
+                        const item = catalogo[h.index];
+                        if (item) l += `• ${item.titulo} (${item.codigo})\n`;
+                    });
+                    return sock.sendMessage(chatId, { text: l });
+                }
+            }
             if (res.length === 0) return sock.sendMessage(chatId, { text: '❌ No encontrado.' });
             let l = '📚 *Resultados:*\n';
             res.forEach(x => { l += `• ${x.titulo} (${x.codigo})\n`; });
@@ -1053,7 +1086,11 @@ El bot traduce tu texto y lo dice en voz alta.
                         const res = await fetchWithRetry(`https://api.jikan.moe/v4/random/anime`, { timeout: 10000 }, 2, 500);
                         a = res.data.data;
                         // Ignorar resultados sin título o sin imagen
-                        if (!a || !a.title) a = null;
+                        if (!a || !a.title) {
+                            a = null;
+                            attempts++;
+                            if (attempts < maxAttempts) await delay(500);
+                        }
                     } catch (err) {
                         attempts++;
                         if (attempts < maxAttempts) await delay(500);

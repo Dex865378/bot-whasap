@@ -53,6 +53,8 @@ const execFileAsync = promisify(execFile);
 
 // 🧰 Utils modularizados
 const { LRUCache, fetchWithRetry, createLogger } = require('./utils');
+const rustBridge = require('./utils/rustBridge');
+const rust = rustBridge.native;
 const { CONFIG } = require('./config');
 
 // Logger para el core
@@ -856,10 +858,17 @@ async function actualizarReachout(sock) {
 // sin tener que adivinar.
 const latencias = [];
 function registrarLatencia(comando, ms) {
+    if (rust && typeof rust.latRecord === 'function') {
+        rust.latRecord(String(comando), Math.max(0, Math.round(ms)));
+        return;
+    }
     latencias.push({ c: comando, ms });
     if (latencias.length > 200) latencias.shift();
 }
 function resumenLatencias() {
+    if (rust && typeof rust.latSummary === 'function') {
+        return rust.latSummary();
+    }
     if (latencias.length === 0) return null;
     const valores = latencias.map(x => x.ms).sort((a, b) => a - b);
     const pct = (q) => valores[Math.min(valores.length - 1, Math.floor(valores.length * q))];
@@ -1040,6 +1049,78 @@ function numJid(jid) {
     return String(jid || '').split('@')[0].split(':')[0].replace(/\D/g, '');
 }
 
+// Envoltorios secundarios que WhatsApp envía junto al mensaje original (ej. copia
+// asociada HD/álbum o edición) con otro msg.key.id; desenvolverlos duplicaba !s.
+const IGNORED_WRAPPER_TYPES = new Set([
+    'associatedChildMessage',
+    'editedMessage',
+    'groupStatusMessage',
+    'groupStatusMessageV2'
+]);
+
+function unwrapMessage(raw) {
+    let content = raw;
+    for (let i = 0; i < 6 && content; i++) {
+        if (content.associatedChildMessage || content.editedMessage || content.groupStatusMessage || content.groupStatusMessageV2) {
+            return content;
+        }
+        const next = content.deviceSentMessage?.message
+            || content.ephemeralMessage?.message
+            || content.viewOnceMessage?.message
+            || content.viewOnceMessageV2?.message
+            || content.viewOnceMessageV2Extension?.message
+            || content.documentWithCaptionMessage?.message;
+        if (!next || next === content) break;
+        content = next;
+    }
+    return content;
+}
+
+const inboxDiag = { rawFrames: 0, upsertCount: 0, ciphertextCount: 0, statusAcked: 0, framesByTag: {}, baileysLogs: [], events: [] };
+function construirAckStatus(node) {
+    if (!node || !node.attrs || !node.attrs.id || !node.attrs.from) return null;
+    const { attrs } = node;
+    const stanza = {
+        tag: 'ack',
+        attrs: {
+            id: attrs.id,
+            to: attrs.from,
+            class: node.tag || 'status'
+        }
+    };
+    if (attrs.participant) stanza.attrs.participant = attrs.participant;
+    if (attrs.recipient) stanza.attrs.recipient = attrs.recipient;
+    if (attrs.type) stanza.attrs.type = attrs.type;
+    return stanza;
+}
+function logInboxDiag(entry) {
+    inboxDiag.events.push({ at: new Date().toISOString(), ...entry });
+    if (inboxDiag.events.length > 30) inboxDiag.events.shift();
+}
+function crearBaileysLogger() {
+    const level = process.env.BAILEYS_LOG_LEVEL || 'warn';
+    const capture = {
+        write(chunk) {
+            try {
+                const o = JSON.parse(chunk);
+                if (o.level >= 40) {
+                    inboxDiag.baileysLogs.push({
+                        at: new Date().toISOString(),
+                        lvl: o.level,
+                        msg: String(o.msg || '').slice(0, 200),
+                        err: o.err?.message || o.error?.message || o.e?.message || null
+                    });
+                    if (inboxDiag.baileysLogs.length > 25) inboxDiag.baileysLogs.shift();
+                }
+            } catch (_) { }
+            if (process.env.BAILEYS_LOG_LEVEL && process.env.BAILEYS_LOG_LEVEL !== 'silent') {
+                process.stdout.write(chunk);
+            }
+        }
+    };
+    return pino({ level }, capture);
+}
+
 
 // Caja de estado del dashboard: la usan / y /estado.json, para que la
 // pagina se actualice sin recargarse (el QR solo se reemplaza cuando
@@ -1184,6 +1265,19 @@ async function dashboardHandler(req, res) {
         } catch (e) { sendJson(500, { ok: false, error: e.message }); }
         return;
     }
+    if (url.pathname === '/debug/inbox' && req.method === 'GET') {
+        const ip = String(req.socket.remoteAddress || '').replace('::ffff:', '');
+        if (ip !== '127.0.0.1' && ip !== '::1') { sendJson(403, { ok: false }); return; }
+        sendJson(200, {
+            ok: true,
+            version: '4.0.0-hybrid',
+            rustEngine: rustBridge.getInfo(),
+            connected: botState.isConnected,
+            privadoActivo: !!botState.privadoActivo,
+            ...inboxDiag
+        });
+        return;
+    }
     if (url.pathname === '/health' && req.method === 'GET') {
         const mem = process.memoryUsage();
         const queues = [...colaSalida.entries()].map(([chatId, state]) => ({
@@ -1196,6 +1290,8 @@ async function dashboardHandler(req, res) {
         }));
         sendJson(200, {
             ok: true,
+            version: '4.0.0-hybrid',
+            rustEngine: rustBridge.getInfo(),
             connected: botState.isConnected,
             authPaused: !!botState.authPaused,
             privadoActivo: !!botState.privadoActivo,
@@ -1449,7 +1545,7 @@ async function startBot() {
     const sock = makeWASocket({
         auth: authState,
         printQRInTerminal: false,
-        logger: pino({ level: process.env.BAILEYS_LOG_LEVEL || 'silent' }),
+        logger: crearBaileysLogger(),
         browser: process.platform === 'win32' ? Browsers.windows('Chrome') : Browsers.ubuntu('Chrome'),
         version: waVersion,
         connectTimeoutMs: 120000,
@@ -1465,6 +1561,27 @@ async function startBot() {
         }
     });
     activeSock = sock;
+    if (sock.ws && typeof sock.ws.on === 'function') {
+        // Workaround Baileys #2858: WhatsApp envía estados como stanza <status> de nivel
+        // superior; si no se responde con <ack class="status">, el servidor congela la
+        // entrega de mensajes en vivo (notify) y solo suelta bloques offline al reconectar.
+        sock.ws.on('CB:status', async (node) => {
+            try {
+                const ack = construirAckStatus(node);
+                if (ack && typeof sock.sendNode === 'function') {
+                    await sock.sendNode(ack);
+                    inboxDiag.statusAcked++;
+                }
+            } catch (err) {
+                console.warn('⚠️ [STATUS ACK] Error:', err?.message || err);
+            }
+        });
+        sock.ws.on('CB:message', () => { inboxDiag.rawFrames++; });
+        sock.ws.on('frame', (f) => {
+            const t = (f && typeof f === 'object' && f.tag) ? String(f.tag) : 'bin';
+            inboxDiag.framesByTag[t] = (inboxDiag.framesByTag[t] || 0) + 1;
+        });
+    }
 
     const needsPairingCode = PAIRING_METHOD === 'code' && !sock.authState.creds.registered && BOT_NUMBER;
     let pairingRequested = false;
@@ -1790,18 +1907,27 @@ async function startBot() {
 
     // --- MENSAJES ---
     sock.ev.on('messages.upsert', async (upsert) => {
+        inboxDiag.upsertCount += (upsert.messages || []).length;
         // CRÍTICO: Solo procesar mensajes NUEVOS. 'append' es historial de WhatsApp y causa
         // respuestas duplicadas o perdidas. Sin este filtro, el bot procesa mensajes viejos
         // como si fueran nuevos cada vez que reconecta.
-        if (upsert.type !== 'notify') return;
+        if (upsert.type !== 'notify') {
+            if ((upsert.messages || []).length > 0) {
+                logInboxDiag({ upsertType: upsert.type, count: upsert.messages.length, drop: 'non_notify' });
+            }
+            return;
+        }
 
         const messages = upsert.messages || [];
         const ahora = Math.floor(Date.now() / 1000);
 
         for (const msg of messages) {
             // IGNORAR mensajes extremadamente viejos (más de 5 minutos) para evitar lag
-            const msgTime = msg.messageTimestamp;
-            if (msgTime && ahora - msgTime > 300) continue;
+            const msgTime = Number(msg.messageTimestamp || 0);
+            if (msgTime && ahora - msgTime > 300) {
+                logInboxDiag({ isGroup: !!msg.key?.remoteJid?.endsWith('@g.us'), fromMe: !!msg.key?.fromMe, ageSec: ahora - msgTime, drop: 'too_old' });
+                continue;
+            }
 
             // Detectar uniones al grupo por stub (funciona sin ser admin).
             // Estos avisos suelen venir SIN msg.message (solo stub), así que se
@@ -1832,7 +1958,22 @@ async function startBot() {
             }
 
             // Sin cuerpo y sin stub de entrada/salida: no hay nada que procesar.
-            if (!msg.message) continue;
+            if (!msg.message) {
+                if (msg.messageStubType === 2) inboxDiag.ciphertextCount++;
+                logInboxDiag({ isGroup: !!msg.key?.remoteJid?.endsWith('@g.us'), fromMe: !!msg.key?.fromMe, stub: msg.messageStubType || null, drop: 'no_message' });
+                continue;
+            }
+            const rawTipo = getContentType(msg.message);
+            if (IGNORED_WRAPPER_TYPES.has(rawTipo)) {
+                logInboxDiag({ isGroup: !!msg.key?.remoteJid?.endsWith('@g.us'), fromMe: !!msg.key?.fromMe, rawTipo, drop: 'ignored_wrapper' });
+                continue;
+            }
+            const unwrappedMsg = unwrapMessage(msg.message);
+            if (unwrappedMsg && unwrappedMsg !== msg.message) msg.message = unwrappedMsg;
+            if (IGNORED_WRAPPER_TYPES.has(getContentType(msg.message))) {
+                logInboxDiag({ isGroup: !!msg.key?.remoteJid?.endsWith('@g.us'), fromMe: !!msg.key?.fromMe, rawTipo, drop: 'ignored_wrapper' });
+                continue;
+            }
 
             // Detectar mensajes de sistema de unión al grupo (alternativa sin ser admin)
             const isGroupMsg = msg.key.remoteJid?.endsWith('@g.us');
@@ -1927,7 +2068,11 @@ async function startBot() {
                 msg.message?.extendedTextMessage?.contextInfo?.participant?.includes(botBare)
             );
 
-            if (!isCommand && !participaEnJuego && !isMentioned) continue;
+            if (!isCommand && !participaEnJuego && !isMentioned) {
+                logInboxDiag({ isGroup: !!isGroupMsg, fromMe: !!fromMe, rawTipo, tipo, isCmd: false, drop: 'not_relevant' });
+                continue;
+            }
+            logInboxDiag({ isGroup: !!isGroupMsg, fromMe: !!fromMe, rawTipo, tipo, isCmd: !!isCommand, drop: null });
             // Carril independiente para !s / !sticker: su concurrencia ya está
             // regulada por stickerPool (PC + Render). No debe ocupar slots de
             // adquirirSlotMensaje() para no frenar !ping/!menu/juegos bajo ráfagas.
@@ -2055,6 +2200,8 @@ async function procesarMensaje(sock, msg) {
         const chatId = msg.key.remoteJid;
         const sender = msg.key.participant || chatId;
         const isGroup = chatId.endsWith('@g.us');
+        const unwrappedProc = unwrapMessage(msg.message);
+        if (unwrappedProc && unwrappedProc !== msg.message) msg.message = unwrappedProc;
         const msgType = getContentType(msg.message);
 
         // --- ESCÁNER: stickers con sonido que llegan de WhatsApp real ---
@@ -2095,7 +2242,9 @@ async function procesarMensaje(sock, msg) {
         else if (msgType === 'documentMessage') txt = msg.message.documentMessage?.caption || '';
         const pushName = msg.pushName || '';
 
-        const cleanTxt = txt.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[.,]$/, "");
+        const cleanTxt = (rust && typeof rust.normalizarComando === 'function')
+            ? rust.normalizarComando(txt)
+            : txt.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[.,]$/, "");
         let cmd = cleanTxt;
         const isCommand = cmd.startsWith('!');
         const cleanNumber = (n) => (n || '').split('@')[0].split(':')[0].replace(/\D/g, '');
@@ -2346,8 +2495,9 @@ async function procesarMensaje(sock, msg) {
                 '!pares', '!voltea', '!ahorcado2', '!palabra', '!palabron', '!esgrima', '!tira', '!puja', '!miento', '!cual', '!globo', '!inflar', '!anagrama', '!rima',
                 '!wordle', '!intruso', '!supervivencia', '!cazatesoros', '!ruleta2', '!escalera', '!caja',
             ];
+            const comandosValidosSet = globalThis.__comandosValidosSet || (globalThis.__comandosValidosSet = new Set(comandosValidos));
 
-            if (FAST_COMMANDS.has(start) && (handler.commands.has(start) || comandosValidos.includes(start))) {
+            if (FAST_COMMANDS.has(start) && (handler.commands.has(start) || comandosValidosSet.has(start))) {
                 marcarLeido();
                 const args = txt.split(' ').slice(1);
                 const sockProxy = crearSockProxy(sock, { queueSend: false, permitirReacciones: false, comando: start });
@@ -2450,7 +2600,7 @@ async function procesarMensaje(sock, msg) {
                 }
             }
 
-            if (handler.commands.has(start) || comandosValidos.includes(start)) {
+            if (handler.commands.has(start) || comandosValidosSet.has(start)) {
                 // --- SOLO SI ES COMANDO HACEMOS LOS CHECKS PESADOS ---
 
                 // 1. ¿Grupo Activo? (Optimizado con caché combinada)

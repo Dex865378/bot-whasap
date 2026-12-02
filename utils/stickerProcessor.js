@@ -7,8 +7,9 @@ const { execFile } = require('child_process');
 const { promisify } = require('util');
 
 const { esBufferAnimado, esWebpAnimado, esMp4, extParaBuffer, primerFrameWebp } = require('./media');
-const { agregarExifSticker } = require('./stickerExif');
+const { agregarExifSticker, NOMBRE_PACK, AUTOR_PACK } = require('./stickerExif');
 const { prepararAudioParaSticker } = require('./stickerSonido');
+const { native: rust } = require('./rustBridge');
 
 const execFileAsync = promisify(execFile);
 
@@ -244,6 +245,10 @@ async function convertirAWebpBuffer(buffer, isVideo = false, opts = {}) {
     const maxBytes = Number(opts.maxBytes) > 0 ? Number(opts.maxBytes) : MAX_STICKER_WEBP_BYTES;
     try {
         if (!animado) {
+            if (typeof opts.ejecutar !== 'function' && rust && typeof rust.imagenAStickerWebpAsync === 'function') {
+                const webpRust = await rust.imagenAStickerWebpAsync(buffer, alta ? 90 : 75, NOMBRE_PACK, AUTOR_PACK).catch(() => null);
+                if (Buffer.isBuffer(webpRust) && webpRust.length > 0) return webpRust;
+            }
             const webp = await intentar(false, false);
             return await agregarExifSticker(webp);
         }

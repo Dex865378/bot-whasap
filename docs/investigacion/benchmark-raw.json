@@ -1,0 +1,148 @@
+{
+  "v3": {
+    "label": "v3",
+    "idleMB": {
+      "rss": 81.95,
+      "heapUsed": 18,
+      "external": 5.94
+    },
+    "peakMB": {
+      "rss": 122.43,
+      "heapUsed": 44.95
+    },
+    "postGcMB": {
+      "rss": 113.54,
+      "heapUsed": 21.92,
+      "endRss": 122.43
+    },
+    "cpuMs": {
+      "user": 985,
+      "system": 47,
+      "total": 1032
+    },
+    "stabilityErrors": 0,
+    "workloads": {
+      "stickerExif": {
+        "iterations": 500,
+        "totalMs": 41.51,
+        "avgUs": 83.02,
+        "p95Us": 146.9
+      },
+      "mediaInspectAndFirstFrame": {
+        "iterations": 5000,
+        "totalMs": 45.18,
+        "avgUs": 9.04,
+        "p95Us": 17.2
+      },
+      "textoSanitize": {
+        "iterations": 10000,
+        "totalMs": 72.5,
+        "avgUs": 7.25,
+        "p95Us": 10.6
+      },
+      "rateLimiter": {
+        "iterations": 50000,
+        "totalMs": 285.72,
+        "avgUs": 5.71,
+        "p95Us": 6.1
+      },
+      "stickerAudioPcmOgg": {
+        "iterations": 5000,
+        "totalMs": 60.99,
+        "avgUs": 12.2,
+        "p95Us": 20.9
+      },
+      "stickerCacheStore": {
+        "iterations": 4000,
+        "totalMs": 249.63,
+        "avgUs": 62.41,
+        "p95Us": 103.4
+      },
+      "antiBanRing": {
+        "iterations": 20000,
+        "totalMs": 251.03,
+        "avgUs": 12.55,
+        "p95Us": 19.2
+      },
+      "commandBurstConcurrent": {
+        "iterations": 3000,
+        "totalMs": 16.14,
+        "avgUs": 5.38,
+        "p95Us": 12
+      }
+    }
+  },
+  "v4": {
+    "label": "v4",
+    "idleMB": {
+      "rss": 81.54,
+      "heapUsed": 18,
+      "external": 5.94
+    },
+    "peakMB": {
+      "rss": 106.31,
+      "heapUsed": 26.23
+    },
+    "postGcMB": {
+      "rss": 94.71,
+      "heapUsed": 19.23,
+      "endRss": 95.52
+    },
+    "cpuMs": {
+      "user": 781,
+      "system": 78,
+      "total": 859
+    },
+    "stabilityErrors": 0,
+    "workloads": {
+      "stickerExif": {
+        "iterations": 500,
+        "totalMs": 15.65,
+        "avgUs": 31.3,
+        "p95Us": 45.3
+      },
+      "mediaInspectAndFirstFrame": {
+        "iterations": 5000,
+        "totalMs": 21.99,
+        "avgUs": 4.4,
+        "p95Us": 6.4
+      },
+      "textoSanitize": {
+        "iterations": 10000,
+        "totalMs": 25.23,
+        "avgUs": 2.52,
+        "p95Us": 3.3
+      },
+      "rateLimiter": {
+        "iterations": 50000,
+        "totalMs": 151.28,
+        "avgUs": 3.03,
+        "p95Us": 4.7
+      },
+      "stickerAudioPcmOgg": {
+        "iterations": 5000,
+        "totalMs": 22.5,
+        "avgUs": 4.5,
+        "p95Us": 7.3
+      },
+      "stickerCacheStore": {
+        "iterations": 4000,
+        "totalMs": 256.2,
+        "avgUs": 64.05,
+        "p95Us": 115.5
+      },
+      "antiBanRing": {
+        "iterations": 20000,
+        "totalMs": 272.37,
+        "avgUs": 13.62,
+        "p95Us": 21.1
+      },
+      "commandBurstConcurrent": {
+        "iterations": 3000,
+        "totalMs": 19.58,
+        "avgUs": 6.53,
+        "p95Us": 14.9
+      }
+    }
+  }
+}

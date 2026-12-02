@@ -21,6 +21,7 @@ const os = require('os');
 const path = require('path');
 const { Reader } = require('protobufjs');
 const { esWebpAnimado } = require('./media');
+const { native: rust } = require('./rustBridge');
 
 const execFileAsync = promisify(execFile);
 
@@ -34,6 +35,9 @@ const RELAY_TIMEOUT_MS = 25000;
 let parcheListo = false;
 
 function escanearCampoBytes(buf, desde, hasta, campoObjetivo) {
+    if (rust && typeof rust.escanearProtobufCampo === 'function' && Buffer.isBuffer(buf)) {
+        return rust.escanearProtobufCampo(buf, desde >>> 0, hasta >>> 0, campoObjetivo >>> 0);
+    }
     const r = Reader.create(buf);
     r.pos = desde;
     r.len = hasta;
@@ -125,6 +129,9 @@ parchearProtoSonido();
  */
 function validarOggOpus(buf) {
     if (!Buffer.isBuffer(buf) || buf.length < 100) return false;
+    if (rust && typeof rust.validarOggOpus === 'function') {
+        return rust.validarOggOpus(buf);
+    }
     if (buf.subarray(0, 4).toString('latin1') !== 'OggS') return false;
     if (!buf.includes(Buffer.from('OpusHead'))) return false;
 
@@ -153,6 +160,9 @@ function validarOggOpus(buf) {
  */
 function calcularWaveformDesdePcm(pcm) {
     if (!Buffer.isBuffer(pcm)) return null;
+    if (rust && typeof rust.calcularWaveformPcm === 'function') {
+        return rust.calcularWaveformPcm(pcm);
+    }
     const muestras = Math.floor(pcm.length / 2);
     if (muestras < 160) return null;
 
@@ -179,7 +189,14 @@ function calcularWaveformDesdePcm(pcm) {
 
 function dimensionesWebp(buf) {
     const def = { width: 512, height: 512 };
-    if (!Buffer.isBuffer(buf) || buf.length < 30) return def;
+    if (!Buffer.isBuffer(buf) || buf.length < 25) return def;
+    if (rust && typeof rust.inspeccionarMedia === 'function') {
+        const info = rust.inspeccionarMedia(buf, false);
+        if (info && info.esWebp && info.width > 0 && info.height > 0) {
+            return { width: info.width, height: info.height };
+        }
+        return def;
+    }
     if (buf.toString('latin1', 0, 4) !== 'RIFF' || buf.toString('latin1', 8, 12) !== 'WEBP') return def;
 
     const chunk = buf.toString('latin1', 12, 16);
@@ -505,6 +522,10 @@ async function enviarStickerConSonido(sock, jid, sticker, audio, quoted, ffmpegP
         if (!stickerMsg) return null;
         return await enviarStickerPreSubido(sock, jid, stickerMsg, quoted);
     } catch (e) {
+        if (/timeout/i.test(String(e?.message || ''))) {
+            console.warn('[STICKER-SONIDO] Timeout al enviar con audio; no se reenvía copia muda para evitar duplicados:', e.message);
+            return { __envioIncierto: true };
+        }
         console.warn('[STICKER-SONIDO] No se pudo mandar con audio:', e.message);
         return null;
     }

@@ -52,5 +52,16 @@ probar('limpia comandos normales pero preserva juegos funcionales y !kick', () =
     assert.strictEqual(limpiarTextoDeComando('!bandera', '🇦🇷 ¿Cuál es?'), '🇦🇷 ¿Cuál es?');
 });
 
+probar('preserva emojis en perfil, mascotas y animales', () => {
+    assert.strictEqual(limpiarTextoDeComando('!perfil', '👤 *PERFIL* 🔥'), '👤 *PERFIL* 🔥');
+    assert.strictEqual(limpiarTextoDeComando('!p', '🏅 Nivel 10 ✨'), '🏅 Nivel 10 ✨');
+    assert.strictEqual(limpiarTextoDeComando('!mascotas', '🐾 Tus mascotas 🦖🐉'), '🐾 Tus mascotas 🦖🐉');
+    assert.strictEqual(limpiarTextoDeComando('!parque', '🌳 Parque 🦕🦅'), '🌳 Parque 🦕🦅');
+    assert.strictEqual(limpiarTextoDeComando('!dinosaurios', '🦕 T-Rex 🦖'), '🦕 T-Rex 🦖');
+    assert.strictEqual(limpiarTextoDeComando('!cazar', '🏹 Cazaste un 🦌'), '🏹 Cazaste un 🦌');
+    assert.strictEqual(limpiarTextoDeComando('!pescar', '🎣 Pescaste un 🦈'), '🎣 Pescaste un 🦈');
+    assert.strictEqual(limpiarTextoDeComando('!pokemon', '⚡ Pikachu salvaje!'), '⚡ Pikachu salvaje!');
+});
+
 if (fallos) { console.error(`\n❌ ${fallos} test(s) de texto fallaron`); process.exit(1); }
 console.log('\n🎉 TEST TEXTO PROFESIONAL OK');

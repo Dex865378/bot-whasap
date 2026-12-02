@@ -231,6 +231,60 @@ const ROOT = path.join(__dirname, '..');
         }
     });
 
+    await probar('index.js responde ACK a stanzas <status> (Baileys #2858), ignora associatedChildMessage y desenvuelve mensajes efímeros/deviceSent', () => {
+        const src = fs.readFileSync(path.join(ROOT, 'index.js'), 'utf8');
+        assert.ok(src.includes("sock.ws.on('CB:status'"), 'debe registrar handler CB:status para evitar bloqueo de cola');
+        assert.ok(src.includes('construirAckStatus(') && src.includes('sock.sendNode('), 'debe enviar <ack class="status"> via sock.sendNode');
+        assert.ok(src.includes('IGNORED_WRAPPER_TYPES') && src.includes("'associatedChildMessage'"), 'debe ignorar associatedChildMessage para no duplicar !s');
+        assert.ok(src.includes('ephemeralMessage') && src.includes('deviceSentMessage'), 'debe desenvolver ephemeralMessage y deviceSentMessage');
+    });
+
+    await probar('!s ignora duplicados en vuelo del mismo video/imagen y evita doble envío mudo tras timeout', async () => {
+        const mainCmd = require('../commands/main');
+        const mainSrc = fs.readFileSync(path.join(ROOT, 'commands', 'main.js'), 'utf8');
+        const sonidoSrc = fs.readFileSync(path.join(ROOT, 'utils', 'stickerSonido.js'), 'utf8');
+        assert.ok(mainSrc.includes('stickersEnProceso') && mainSrc.includes('__envioIncierto'), 'main.js debe deduplicar en vuelo y respetar __envioIncierto');
+        assert.ok(sonidoSrc.includes('__envioIncierto'), 'stickerSonido.js debe marcar timeouts como __envioIncierto');
+
+        let descargas = 0;
+        let enviados = 0;
+        let liberarDescarga;
+        const espera = new Promise((r) => { liberarDescarga = r; });
+        const fakeSha = Buffer.from('dup-test-video-sha256-1234567890');
+        const makeMsg = (id) => ({
+            key: { id, remoteJid: 'grp-dup@g.us', fromMe: false },
+            message: {
+                imageMessage: {
+                    caption: '!s',
+                    fileSha256: fakeSha,
+                    url: 'https://mmg.whatsapp.net/test',
+                    mediaKey: Buffer.alloc(32, 1)
+                }
+            }
+        });
+        const sock = {
+            sendMessage: async (_jid, content) => {
+                if (content?.sticker) enviados++;
+                return { message: { stickerMessage: { url: 'https://mmg.whatsapp.net/s?oe=ffffffff' } } };
+            }
+        };
+        const extras = {
+            start: '!s', cmd: '!s', txt: '!s', isGroup: true, sender: 'u@s.whatsapp.net', pushName: 'U',
+            downloadMediaMessage: async () => { descargas++; await espera; return Buffer.from('img'); },
+            convertirAWebp: async () => Buffer.from('RIFF....WEBP'),
+            botState: { startTime: Date.now() },
+            db: { getStickerCache: async () => null, saveStickerCache: async () => true, deleteStickerCache: async () => true }
+        };
+        const p1 = mainCmd.execute(sock, 'grp-dup@g.us', makeMsg('M1'), [], extras);
+        await new Promise((r) => setTimeout(r, 20));
+        // Llega una segunda copia del mismo archivo mientras p1 sigue descargando/convirtiendo
+        await mainCmd.execute(sock, 'grp-dup@g.us', makeMsg('M2'), [], extras);
+        liberarDescarga();
+        await p1;
+        assert.strictEqual(descargas, 1, `solo debía descargar 1 vez, descargó ${descargas}`);
+        assert.strictEqual(enviados, 1, `solo debía enviar 1 sticker, envió ${enviados}`);
+    });
+
     console.log(fallos === 0 ? '\n🎉 TEST ANTIBAN RAPIDO OK' : `\n💥 TEST ANTIBAN RAPIDO: ${fallos} fallo(s)`);
     process.exit(fallos === 0 ? 0 : 1);
 })().catch(e => { console.error(e); process.exit(1); });

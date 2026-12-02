@@ -147,7 +147,37 @@ module.exports = {
             pText += `📝 **Bio:** _${bio}_\n`;
             pText += `━━━━━━━━━━━━━━`;
 
-            return sock.sendMessage(chatId, { text: pText, mentions: u.pareja ? [targetId, u.pareja] : [targetId] }, { quoted: msg });
+            const mentions = u.pareja ? [targetId, u.pareja] : [targetId];
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderPerfilCardAsync === 'function') {
+                    const nombreCard = String(u.nombre_wa || u.nombre || targetId.split('@')[0]);
+                    const rangoCard = getRango(u.nivel).replace(/^[^\p{L}\p{N}]+/u, '').trim();
+                    const logrosActivos = [];
+                    if (logros.millonario) logrosActivos.push('Millonario');
+                    if (logros.leyenda) logrosActivos.push('Leyenda');
+                    if (logros.gladiador) logrosActivos.push('Gladiador');
+                    const mascotaCard = mascotaPrincipal ? String(mascotaPrincipal.tipo) : 'Ninguna';
+                    const cardPng = await rust.renderPerfilCardAsync(
+                        nombreCard,
+                        rangoCard,
+                        isGod ? 9999 : (Number(u.nivel) || 1),
+                        isGod ? 100 : (Number(u.xp) || 0),
+                        isGod ? 100 : ((Number(u.nivel) || 1) * 200),
+                        isGod ? 999999999 : (Number(u.monedas) || 0),
+                        String(u.clase || 'Novato'),
+                        Number(u.prestigio) || 0,
+                        String(winRate),
+                        mascotaCard,
+                        logrosActivos.length ? logrosActivos.join(' | ') : 'Ninguno todavia'
+                    );
+                    if (Buffer.isBuffer(cardPng) && cardPng.length > 0) {
+                        return sock.sendMessage(chatId, { image: cardPng, caption: pText, mentions }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
+
+            return sock.sendMessage(chatId, { text: pText, mentions }, { quoted: msg });
         }
 
         // !daily

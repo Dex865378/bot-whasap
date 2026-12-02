@@ -319,6 +319,15 @@ async function descargarPaginasABuffers(urls) {
  * @returns {Promise<Buffer>}      PDF completo como Buffer
  */
 async function ensamblarPDF(imageBuffers, titulo, numCap) {
+    if (Array.isArray(imageBuffers) && imageBuffers.length > 0) {
+        try {
+            const { native: rust } = require('../utils/rustBridge');
+            if (rust && typeof rust.ensamblarPdfAsync === 'function') {
+                const pdfRust = await rust.ensamblarPdfAsync(imageBuffers);
+                if (Buffer.isBuffer(pdfRust) && pdfRust.length > 0) return pdfRust;
+            }
+        } catch (_) { }
+    }
     return new Promise((resolve, reject) => {
         const chunks = [];
         const doc = new PDFDocument({ autoFirstPage: false, margin: 0 });

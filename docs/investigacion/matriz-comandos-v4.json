@@ -1,0 +1,1751 @@
+{
+  "total": 249,
+  "passed": 249,
+  "failed": 0,
+  "externalRequestsInterceptedOffline": 0,
+  "results": [
+    {
+      "file": "casino.js",
+      "command": "!slot",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!ruleta",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!ruleta_rusa",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!apostar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!bj",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!blackjack",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!poker",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!minas",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!puente",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!mazmorra",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!cofre",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!bomba",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!carta",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!donde",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!cazar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!minar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!pescar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!duelo",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!duelo_real",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!casar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!aceptar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!vender",
+      "status": "PASS",
+      "responses": 3,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!tareas",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "casino.js",
+      "command": "!logros",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "chinos.js",
+      "command": "!hongbao",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "chinos.js",
+      "command": "!abrir",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "chinos.js",
+      "command": "!mentiroso",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "chinos.js",
+      "command": "!apuesta",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "chinos.js",
+      "command": "!duda",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "chinos.js",
+      "command": "!cadena",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "chinos.js",
+      "command": "!traidor",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "chinos.js",
+      "command": "!soy",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "chinos.js",
+      "command": "!votar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "chinos.js",
+      "command": "!botella",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "chinos.js",
+      "command": "!girar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!pares",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!voltea",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!ahorcado2",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!palabra",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!palabron",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!esgrima",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!tira",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!puja",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!miento",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!cual",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!globo",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!inflar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!anagrama",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "duelos2.js",
+      "command": "!rima",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!daily",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!w",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!slut",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!robar",
+      "status": "PASS",
+      "responses": 2,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!perfil",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!p",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!profile",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!tienda",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!comprar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!inventario",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!mejor",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!bounty",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!dar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!canjear",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!marry",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!proponer",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!divorce",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!regalaritem",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!regalar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!clase",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!prestigio",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "economy.js",
+      "command": "!loteria",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!ship",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!love",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!gay",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!iq",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!suerte",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!horoscopo",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!8ball",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!ppt",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!dado",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!moneda",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!top",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!reto",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!verdad",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!chiste",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!hacker",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!pokemon",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!carrera",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!suelten",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!rifa",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!seria",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!cumplido",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!roast",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!ascii",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!v",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "fun.js",
+      "command": "!deljuego",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "main.js",
+      "command": "!menu",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "main.js",
+      "command": "!menu2",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "main.js",
+      "command": "!help",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "main.js",
+      "command": "!s",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "main.js",
+      "command": "!sticker",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "main.js",
+      "command": "!toimg",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "market.js",
+      "command": "!subastar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "market.js",
+      "command": "!subastas",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "market.js",
+      "command": "!ofertar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!mascotas",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!dinosaurios",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!aves",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!dragones",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!acuaticos",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!salvajes",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!miticos",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!parque",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!principal",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!alimentar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!escudo",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!lucha",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!aceptar_lucha",
+      "status": "PASS",
+      "responses": 0,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!rechazar_lucha",
+      "status": "PASS",
+      "responses": 0,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!comprar_mascota",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "mascotas.js",
+      "command": "!rechazar",
+      "status": "PASS",
+      "responses": 0,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!waifu",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!anime",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!personaje",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!estudio",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!proximo",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!estrenos",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!temporada",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!recomendar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!random",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!trace",
+      "status": "PASS",
+      "responses": 2,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!news",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!wiki",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!decir",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!setdecir",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!letra",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!catalogo",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!manga",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!leer",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!buscar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!ver",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!parar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!setmanga",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "media.js",
+      "command": "!recomanga",
+      "status": "PASS",
+      "responses": 2,
+      "error": null
+    },
+    {
+      "file": "minijuegos.js",
+      "command": "!dados",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "minijuegos.js",
+      "command": "!tirar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "minijuegos.js",
+      "command": "!numero",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "minijuegos.js",
+      "command": "!mates",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "minijuegos.js",
+      "command": "!carrera2",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "minijuegos.js",
+      "command": "!avanza",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "minijuegos.js",
+      "command": "!naval",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "minijuegos.js",
+      "command": "!fuego",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "minijuegos.js",
+      "command": "!reflejos",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "minijuegos.js",
+      "command": "!maraton",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "minijuegos.js",
+      "command": "!simon",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "novel.js",
+      "command": "!novela",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "novel.js",
+      "command": "!reconovela",
+      "status": "PASS",
+      "responses": 2,
+      "error": null
+    },
+    {
+      "file": "ocio.js",
+      "command": "!emojimix",
+      "status": "PASS",
+      "responses": 2,
+      "error": null
+    },
+    {
+      "file": "ocio.js",
+      "command": "!ttt",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "ocio.js",
+      "command": "!warn",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "ocio.js",
+      "command": "!unwarn",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "ocio.js",
+      "command": "!warns",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "ocio.js",
+      "command": "!afk",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "ocio.js",
+      "command": "!encuesta",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "ocio.js",
+      "command": "!topactivos",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "ocio.js",
+      "command": "!fantasmas",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "ocio.js",
+      "command": "!recordar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "ocio.js",
+      "command": "!recordatorios",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "ping.js",
+      "command": "!ping",
+      "status": "PASS",
+      "responses": 2,
+      "error": null
+    },
+    {
+      "file": "portadas.js",
+      "command": "!setportada",
+      "status": "PASS",
+      "responses": 2,
+      "error": null
+    },
+    {
+      "file": "portadas.js",
+      "command": "!setsticker",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "pptx.js",
+      "command": "!pptx",
+      "status": "PASS",
+      "responses": 2,
+      "error": null
+    },
+    {
+      "file": "pvp.js",
+      "command": "!pptpvp",
+      "status": "PASS",
+      "responses": 3,
+      "error": null
+    },
+    {
+      "file": "pvp.js",
+      "command": "!c4",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "pvp.js",
+      "command": "!quizduelo",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "pvp.js",
+      "command": "!bingo",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "reacciones.js",
+      "command": "!reacciones",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!bienvenida",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!setbienvenida",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!despedida",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!setdespedida",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!adm",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!bot",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!reglas",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!setreglas",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!borrareglas",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!tag",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!antispam",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!mododios",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!sincronizar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!modomanga",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!manga",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!remoto",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!autoadmin",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!antifarma",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "settings.js",
+      "command": "!privado",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social.js",
+      "command": "!config",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social.js",
+      "command": "!kick",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social.js",
+      "command": "!promover",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social.js",
+      "command": "!broadcast",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social.js",
+      "command": "!anuncio",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social.js",
+      "command": "!sorteo",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!pat",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!hug",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!kill",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!kiss",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!slap",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!punch",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!cry",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!dance",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!bite",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!highfive",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!fumar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!cafe",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!puchero",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!sonrojar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!baka",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!dormir",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!comiendo",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!pensar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!patear",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!celebrar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!aburrido",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!risa",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!smug",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "social_reactions.js",
+      "command": "!stare",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "solo2.js",
+      "command": "!wordle",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "solo2.js",
+      "command": "!intruso",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "solo2.js",
+      "command": "!supervivencia",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "solo2.js",
+      "command": "!cazatesoros",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "solo2.js",
+      "command": "!ruleta2",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "solo2.js",
+      "command": "!escalera",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "solo2.js",
+      "command": "!caja",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "stickerAudio.js",
+      "command": "!sa",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "stickers.js",
+      "command": "!gstick",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "stickers.js",
+      "command": "!stick",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "stickers.js",
+      "command": "!misstickers",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "stickers.js",
+      "command": "!borrastick",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "trivia.js",
+      "command": "!quiz",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "trivia.js",
+      "command": "!quizanime",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "trivia.js",
+      "command": "!adivina",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "trivia.js",
+      "command": "!matematicas",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "trivia.js",
+      "command": "!bandera",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "trivia.js",
+      "command": "!ahorcado",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "trivia.js",
+      "command": "!ahorcadoanime",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "trivia.js",
+      "command": "!sopaletras",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "trivia.js",
+      "command": "!trivia",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "trivia.js",
+      "command": "!inglish",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "waifus.js",
+      "command": "!waifus",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    }
+  ]
+}
