@@ -529,6 +529,24 @@ module.exports = {
 
             fightLog += `\n• *🏆 GANADOR: ${gName}*\n└ 💰 +${apuesta.toLocaleString()} diky | ✨ +300 XP\n\n• *🗡️ PERDEDOR: ${pName}*\n└ 💸 -${apuesta.toLocaleString()} diky | ✨ +50 XP`;
 
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderVsCardAsync === 'function') {
+                    const card = await rust.renderVsCardAsync(
+                        'ARENA DE DUELO',
+                        n1,
+                        `HP final ${hp1}`,
+                        n2,
+                        `HP final ${hp2}`,
+                        gName,
+                        `Botin: ${apuesta.toLocaleString()} diky | +300 XP`
+                    );
+                    if (Buffer.isBuffer(card) && card.length > 0) {
+                        return sock.sendMessage(chatId, { image: card, caption: fightLog, mentions: [ganador, perdedor] }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
+
             return sock.sendMessage(chatId, { text: fightLog, mentions: [ganador, perdedor] }, { quoted: msg });
         }
 
@@ -609,6 +627,24 @@ module.exports = {
             await db.sumarXP(perdedor, 50);
 
             fightLog += `\n• *🏆 GANADOR: ${gName}*\n└ 💰 +${apuesta} diky | ✨ +300 XP\n\n• *🗡️ PERDEDOR: ${pName}*\n└ 💸 -${apuesta} diky | ✨ +50 XP de consolación`;
+
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderVsCardAsync === 'function') {
+                    const card = await rust.renderVsCardAsync(
+                        'DUELO REAL',
+                        n1,
+                        `HP final ${hp1}`,
+                        n2,
+                        `HP final ${hp2}`,
+                        gName,
+                        `Apuesta: ${apuesta.toLocaleString()} diky | +300 XP`
+                    );
+                    if (Buffer.isBuffer(card) && card.length > 0) {
+                        return sock.sendMessage(chatId, { image: card, caption: fightLog, mentions: [ganador, perdedor] }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
 
             return sock.sendMessage(chatId, { text: fightLog, mentions: [ganador, perdedor] }, { quoted: msg });
         }
@@ -831,15 +867,52 @@ module.exports = {
         if (start === '!logros') {
             const victorias = u.victorias_duelo || 0;
             const pareja = u.pareja ? `Casado/a con ${u.pareja.split('@')[0]}` : 'Soltero/a 💔';
+            const txtLogros = `🏅 *LOGROS DE @${sender.split('@')[0]}*\n━━━━━━━━━━━━━━\n${victorias >= 1 ? '✅' : '🔒'} Primer duelo ganado\n${victorias >= 5 ? '✅' : '🔒'} Gladiador (5 victorias)\n${victorias >= 20 ? '✅' : '🔒'} Campeón (20 victorias)\n${u.pareja ? '✅' : '🔒'} Casado/a ❤️\n${(u.monedas || 0) >= 10000 ? '✅' : '🔒'} 10,000 diky acumulados\n${(u.monedas || 0) >= 50000 ? '✅' : '🔒'} Magnate (+50k)\n━━━━━━━━━━━━━━\n👥 Estado: ${pareja}\n🏆 Victorias en duelo: *${victorias}*`;
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderListaCardAsync === 'function') {
+                    const mon = u.monedas || 0;
+                    const rows = [
+                        `Primer Duelo Ganado\t${victorias >= 1 ? 'Completado' : `${victorias}/1`}\t${victorias >= 1 ? 100 : 0}\t${victorias >= 1 ? 'ok' : 'lock'}`,
+                        `Gladiador (5 duelos)\t${victorias >= 5 ? 'Completado' : `${victorias}/5`}\t${Math.min(100, victorias * 20)}\t${victorias >= 5 ? 'ok' : 'bar'}`,
+                        `Campeon (20 duelos)\t${victorias >= 20 ? 'Completado' : `${victorias}/20`}\t${Math.min(100, victorias * 5)}\t${victorias >= 20 ? 'ok' : 'bar'}`,
+                        `Alma Gemela (Casado/a)\t${u.pareja ? 'Si' : 'Soltero/a'}\t${u.pareja ? 100 : 0}\t${u.pareja ? 'ok' : 'lock'}`,
+                        `Ahorrador (10k diky)\t${mon >= 10000 ? 'Completado' : `${mon}/10k`}\t${Math.min(100, Math.round(mon / 100))}\t${mon >= 10000 ? 'ok' : 'bar'}`,
+                        `Magnate (+50k diky)\t${mon >= 50000 ? 'Completado' : `${mon}/50k`}\t${Math.min(100, Math.round(mon / 500))}\t${mon >= 50000 ? 'ok' : 'bar'}`
+                    ].join('\n');
+                    const nom = u.nombre_wa || u.nombre || sender.split('@')[0];
+                    const png = await rust.renderListaCardAsync(`LOGROS DE ${nom}`, `Victorias: ${victorias} | Balance: ${mon.toLocaleString('es-ES')} diky`, '#fbbf24', rows);
+                    if (Buffer.isBuffer(png) && png.length > 0) {
+                        return sock.sendMessage(chatId, { image: png, caption: txtLogros, mentions: [sender] }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
             return sock.sendMessage(chatId, {
-                text: `🏅 *LOGROS DE @${sender.split('@')[0]}*\n━━━━━━━━━━━━━━\n${victorias >= 1 ? '✅' : '🔒'} Primer duelo ganado\n${victorias >= 5 ? '✅' : '🔒'} Gladiador (5 victorias)\n${victorias >= 20 ? '✅' : '🔒'} Campeón (20 victorias)\n${u.pareja ? '✅' : '🔒'} Casado/a ❤️\n${(u.monedas || 0) >= 10000 ? '✅' : '🔒'} 10,000 diky acumulados\n${(u.monedas || 0) >= 50000 ? '✅' : '🔒'} Magnate (+50k)\n━━━━━━━━━━━━━━\n👥 Estado: ${pareja}\n🏆 Victorias en duelo: *${victorias}*`,
+                text: txtLogros,
                 mentions: [sender]
             }, { quoted: msg });
         }
 
         if (start === '!tareas') {
+            const txtTareas = `📜 *MISIONES DIARIAS* 📜\n━━━━━━━━━━━━━━\n1. 🤺 Ganar un *!duelo*: 🎁 2,000 diky\n2. 🎣 Pescar algo *Raro* o superior: 🎁 1,000 diky\n3. ⛏️ Minar un *Diamante*: 🎁 5,000 diky\n4. 🏹 Cazar un animal *Épico*: 🎁 3,000 diky\n5. 🎰 Ganar al *!slot*: 🎁 500 diky\n━━━━━━━━━━━━━━\n💡 ¡Completa misiones para ganar diky extra!`;
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderListaCardAsync === 'function') {
+                    const rows = [
+                        '1. Ganar un !duelo\t+2,000 Diky\t100\tpill',
+                        '2. Pescar algo Raro (!pescar)\t+1,000 Diky\t100\tpill',
+                        '3. Minar un Diamante (!minar)\t+5,000 Diky\t100\tpill',
+                        '4. Cazar un animal Epico (!cazar)\t+3,000 Diky\t100\tpill',
+                        '5. Ganar al !slot\t+500 Diky\t100\tpill'
+                    ].join('\n');
+                    const png = await rust.renderListaCardAsync('MISIONES DIARIAS', 'Completa retos para ganar diky extra', '#38bdf8', rows);
+                    if (Buffer.isBuffer(png) && png.length > 0) {
+                        return sock.sendMessage(chatId, { image: png, caption: txtTareas }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
             return sock.sendMessage(chatId, {
-                text: `📜 *MISIONES DIARIAS* 📜\n━━━━━━━━━━━━━━\n1. 🤺 Ganar un *!duelo*: 🎁 2,000 diky\n2. 🎣 Pescar algo *Raro* o superior: 🎁 1,000 diky\n3. ⛏️ Minar un *Diamante*: 🎁 5,000 diky\n4. 🏹 Cazar un animal *Épico*: 🎁 3,000 diky\n5. 🎰 Ganar al *!slot*: 🎁 500 diky\n━━━━━━━━━━━━━━\n💡 ¡Completa misiones para ganar diky extra!`
+                text: txtTareas
             }, { quoted: msg });
         }
     }

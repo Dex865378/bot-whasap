@@ -444,3 +444,239 @@ pub fn aplicar_efecto_imagen(
     DynamicImage::ImageRgba8(out_img).write_to(&mut out, ImageFormat::Png).ok()?;
     Some(out.into_inner())
 }
+
+/// #1 Genera un sticker WebP animado (12 frames a 384x384) de texto con efecto neón/pulso.
+pub fn sticker_texto_animado(texto: &str, estilo: &str, pack: &str, autor: &str) -> Option<Vec<u8>> {
+    let clean = crate::cards::normalizar_texto_card(texto, 36, "DIKY");
+    if clean.is_empty() {
+        return None;
+    }
+    let words: Vec<&str> = clean.split_whitespace().collect();
+    let (l1, l2) = if words.len() >= 2 && clean.chars().count() > 12 {
+        let mid = words.len() / 2;
+        (words[..mid].join(" "), words[mid..].join(" "))
+    } else {
+        (clean.clone(), String::new())
+    };
+    let len_max = l1.chars().count().max(l2.chars().count()).max(1);
+    let base_fs = (300.0 / (len_max as f32 * 0.62)).clamp(28.0, 74.0);
+    let palette = [
+        ("#38bdf8", "#a855f7"),
+        ("#a855f7", "#ec4899"),
+        ("#ec4899", "#f43f5e"),
+        ("#f43f5e", "#f59e0b"),
+        ("#22c55e", "#38bdf8"),
+        ("#06b6d4", "#6366f1"),
+    ];
+    let est = estilo.trim().to_ascii_lowercase();
+    let is_rainbow = est != "fijo";
+    let frames_raw: Vec<(Vec<u8>, i32)> = (0..12)
+        .into_par_iter()
+        .filter_map(|i| {
+            let (c1, c2) = if is_rainbow { palette[i % palette.len()] } else { palette[0] };
+            let phase = (i as f32 / 12.0) * std::f32::consts::TAU;
+            let fs = base_fs * (1.0 + 0.08 * phase.sin());
+            let dy = (6.0 * phase.cos()).round();
+            let x1 = xml_escape_simple(&l1);
+            let x2 = xml_escape_simple(&l2);
+            let body = if x2.is_empty() {
+                format!(
+                    r##"<text x="192" y="{y}" text-anchor="middle" font-family="Segoe UI, Noto Sans, DejaVu Sans, Arial, sans-serif" font-size="{fs:.1}" font-weight="900" fill="url(#g)" stroke="#090d16" stroke-width="6" paint-order="stroke">{x1}</text>"##,
+                    y = 204.0 + dy
+                )
+            } else {
+                format!(
+                    r##"<text x="192" y="{y1}" text-anchor="middle" font-family="Segoe UI, Noto Sans, DejaVu Sans, Arial, sans-serif" font-size="{fs:.1}" font-weight="900" fill="url(#g)" stroke="#090d16" stroke-width="6" paint-order="stroke">{x1}</text>
+<text x="192" y="{y2}" text-anchor="middle" font-family="Segoe UI, Noto Sans, DejaVu Sans, Arial, sans-serif" font-size="{fs:.1}" font-weight="900" fill="url(#g)" stroke="#090d16" stroke-width="6" paint-order="stroke">{x2}</text>"##,
+                    y1 = 166.0 + dy,
+                    y2 = 238.0 + dy
+                )
+            };
+            let svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="384" height="384" viewBox="0 0 384 384">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="{c1}"/>
+      <stop offset="100%" stop-color="{c2}"/>
+    </linearGradient>
+  </defs>
+  <rect x="18" y="88" width="348" height="208" rx="34" fill="#0f172a" fill-opacity="0.88" stroke="url(#g)" stroke-width="4"/>
+  {body}
+</svg>"##
+            );
+            let rgba = crate::cards::render_svg_to_rgba(&svg, 384, 384)?;
+            Some((rgba, (i as i32) * 80))
+        })
+        .collect();
+
+    if frames_raw.len() < 4 {
+        return None;
+    }
+    let raw_webp = encode_webp_frames(&frames_raw, 384, 384, 0, 72.0, 3)?;
+    agregar_exif_webp(&raw_webp, pack, autor).or(Some(raw_webp))
+}
+
+fn xml_escape_simple(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&apos;"),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// #4 Collage de 2 a 4 imágenes en paralelo con Rayon + SIMD.
+pub fn crear_collage(imgs: &[Vec<u8>], como_sticker: bool, pack: &str, autor: &str) -> Option<Vec<u8>> {
+    if imgs.len() < 2 || imgs.len() > 4 {
+        return None;
+    }
+    let total = if como_sticker { 512u32 } else { 960u32 };
+    let pad = if como_sticker { 8u32 } else { 16u32 };
+    let cell = (total - pad * 3) / 2;
+
+    let slots: Vec<(u32, u32, u32, u32)> = match imgs.len() {
+        2 => vec![
+            (pad, pad, cell, total - pad * 2),
+            (pad * 2 + cell, pad, cell, total - pad * 2),
+        ],
+        3 => vec![
+            (pad, pad, cell, cell),
+            (pad * 2 + cell, pad, cell, cell),
+            (pad, pad * 2 + cell, total - pad * 2, cell),
+        ],
+        _ => vec![
+            (pad, pad, cell, cell),
+            (pad * 2 + cell, pad, cell, cell),
+            (pad, pad * 2 + cell, cell, cell),
+            (pad * 2 + cell, pad * 2 + cell, cell, cell),
+        ],
+    };
+
+    let decoded_cells: Option<Vec<(u32, u32, u32, u32, Vec<u8>)>> = imgs
+        .par_iter()
+        .zip(slots.par_iter())
+        .map(|(buf, &(dx, dy, dw, dh))| {
+            let img = image::load_from_memory(buf).ok()?.to_rgba8();
+            let (sw, sh) = img.dimensions();
+            let target_ar = dw as f64 / dh as f64;
+            let src_ar = sw as f64 / sh as f64;
+            let (cx, cy, cw, ch) = if src_ar > target_ar {
+                let nw = ((sh as f64 * target_ar).round() as u32).clamp(1, sw);
+                ((sw - nw) / 2, 0, nw, sh)
+            } else {
+                let nh = ((sw as f64 / target_ar).round() as u32).clamp(1, sh);
+                (0, (sh - nh) / 2, sw, nh)
+            };
+            let cropped = image::imageops::crop_imm(&img, cx, cy, cw, ch).to_image();
+            let scaled = resize_rgba_simd(cropped.into_raw(), cw, ch, dw, dh, false)?;
+            Some((dx, dy, dw, dh, scaled))
+        })
+        .collect();
+    let pieces = decoded_cells?;
+
+    let mut canvas = vec![0u8; (total * total * 4) as usize];
+    for px in canvas.chunks_exact_mut(4) {
+        px[0] = 15;
+        px[1] = 23;
+        px[2] = 42;
+        px[3] = 255;
+    }
+    let stride = (total as usize) * 4;
+    for (dx, dy, dw, dh, buf) in pieces {
+        let row_bytes = (dw as usize) * 4;
+        for y in 0..dh {
+            let soff = (y as usize) * row_bytes;
+            let doff = ((dy + y) as usize) * stride + (dx as usize) * 4;
+            canvas[doff..doff + row_bytes].copy_from_slice(&buf[soff..soff + row_bytes]);
+        }
+    }
+
+    if como_sticker {
+        let enc = webp::Encoder::from_rgba(&canvas, total, total);
+        let mem = enc.encode(82.0);
+        let raw = mem.as_ref();
+        return agregar_exif_webp(raw, pack, autor).or_else(|| Some(raw.to_vec()));
+    }
+
+    let img_out = RgbaImage::from_raw(total, total, canvas)?;
+    let mut out = Cursor::new(Vec::with_capacity(128 * 1024));
+    DynamicImage::ImageRgba8(img_out).write_to(&mut out, ImageFormat::Png).ok()?;
+    Some(out.into_inner())
+}
+
+/// #5 Transforma un sticker WebP animado: reversa, rapido o lento.
+pub fn transformar_webp_animado(src: &[u8], modo: &str, pack: &str, autor: &str) -> Option<Vec<u8>> {
+    if src.len() < 12 || !inspeccionar_media(src, false).es_webp_animado {
+        return None;
+    }
+    let anim = decode_webp_frames(src)?;
+    if anim.frames.len() < 2 {
+        return None;
+    }
+
+    // Limitar a max 90 frames para mantener pico de RAM bajo (< 80 MB incluso en videos largos)
+    let total = anim.frames.len();
+    let step = if total > 90 { (total + 89) / 90 } else { 1 };
+    let mut durations: Vec<i32> = Vec::with_capacity(total);
+    for i in 0..total {
+        let d = if i + 1 < total {
+            (anim.frames[i + 1].1 - anim.frames[i].1).max(20)
+        } else if i > 0 {
+            (anim.frames[i].1 - anim.frames[i - 1].1).max(20)
+        } else {
+            80
+        };
+        durations.push(d);
+    }
+
+    let sampled: Vec<(Vec<u8>, i32)> = anim
+        .frames
+        .into_iter()
+        .zip(durations.into_iter())
+        .enumerate()
+        .filter(|(idx, _)| idx % step == 0)
+        .map(|(_, ((rgba, _ts), d))| (rgba, d))
+        .collect();
+
+    let m = modo.trim().to_ascii_lowercase();
+    let mut ordered: Vec<(Vec<u8>, i32)> = match m.as_str() {
+        "reversa" | "reverse" => sampled.into_iter().rev().collect(),
+        _ => sampled,
+    };
+
+    let (nw, nh) = if anim.width > 384 || anim.height > 384 {
+        let s = 384.0 / anim.width.max(anim.height) as f64;
+        (((anim.width as f64 * s).round() as u32).clamp(16, 384), ((anim.height as f64 * s).round() as u32).clamp(16, 384))
+    } else {
+        (anim.width, anim.height)
+    };
+
+    let mut ts_acc = 0i32;
+    let mut final_frames = Vec::with_capacity(ordered.len());
+    for (rgba, orig_d) in ordered.drain(..) {
+        let scaled = resize_rgba_simd(rgba, anim.width, anim.height, nw, nh, true)?;
+        let d = match m.as_str() {
+            "rapido" | "fast" | "2x" => (orig_d / 2).max(20),
+            "lento" | "slow" | "0.5x" => (orig_d * 2).min(450),
+            _ => orig_d.max(20),
+        };
+        final_frames.push((scaled, ts_acc));
+        ts_acc = ts_acc.saturating_add(d);
+    }
+
+    for &(q, method) in &[(68.0f32, 3i32), (50.0, 4), (36.0, 4)] {
+        if let Some(raw_webp) = encode_webp_frames(&final_frames, nw, nh, anim.loop_count, q, method) {
+            let with_exif = agregar_exif_webp(&raw_webp, pack, autor).unwrap_or(raw_webp);
+            if with_exif.len() <= 900 * 1024 || q <= 37.0 {
+                return Some(with_exif);
+            }
+        }
+    }
+    None
+}

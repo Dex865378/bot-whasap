@@ -28,3 +28,4 @@ cookies.txt
 native/diky_core/target/
 native/diky_core/vendor/
 native/*.node
+data/local_cache.json

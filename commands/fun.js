@@ -170,7 +170,24 @@ module.exports = {
             if (m.length < 2) return sock.sendMessage(chatId, { text: '💕 Menciona a dos personas para unirlas.' });
             const p = Math.floor(Math.random() * 101);
             let c = '💔'; if (p > 30) c = '☁️'; if (p > 60) c = '💖'; if (p > 85) c = '🔥';
-            return sock.sendMessage(chatId, { text: `💞 *LOVE TEST* 💞\n━━━━━━━━━━━━━━\n👤 @${m[0].split('@')[0]}\n👤 @${m[1].split('@')[0]}\n━━━━━━━━━━━━━━\n💗 Compatibilidad: *${p}%*\n${c} _${p > 80 ? '¡Pareja perfecta!' : p > 50 ? 'Podría funcionar.' : 'Mejor como amigos.'}_`, mentions: m });
+            const veredicto = p > 80 ? 'Pareja perfecta!' : p > 50 ? 'Podria funcionar.' : 'Mejor como amigos.';
+            const txtShip = `💞 *LOVE TEST* 💞\n━━━━━━━━━━━━━━\n👤 @${m[0].split('@')[0]}\n👤 @${m[1].split('@')[0]}\n━━━━━━━━━━━━━━\n💗 Compatibilidad: *${p}%*\n${c} _${p > 80 ? '¡Pareja perfecta!' : p > 50 ? 'Podría funcionar.' : 'Mejor como amigos.'}_`;
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderShipCardAsync === 'function') {
+                    const [u1, u2] = await Promise.all([
+                        db.obtenerUsuario(m[0]).catch(() => null),
+                        db.obtenerUsuario(m[1]).catch(() => null)
+                    ]);
+                    const n1 = u1?.nombre_wa || u1?.nombre || m[0].split('@')[0];
+                    const n2 = u2?.nombre_wa || u2?.nombre || m[1].split('@')[0];
+                    const card = await rust.renderShipCardAsync(n1, n2, p, veredicto);
+                    if (Buffer.isBuffer(card) && card.length > 0) {
+                        return sock.sendMessage(chatId, { image: card, caption: txtShip, mentions: m }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
+            return sock.sendMessage(chatId, { text: txtShip, mentions: m });
         }
 
         // !gay, !iq, !suerte

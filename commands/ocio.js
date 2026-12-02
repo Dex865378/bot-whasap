@@ -222,8 +222,19 @@ module.exports = {
                 if (sub === 'si' && soyO) {
                     juego.fase = 'juego';
                     juego._ts = Date.now();
+                    const capInicio = `⭕❌ *¡QUE EMPIECE EL JUEGO!*\n━━━━━━━━━━━━━━\n❌ ${nom(juego.jugadorX)}  vs  ⭕ ${nom(juego.jugadorO)}\n\n${pintarTTT(juego.tablero)}\n👉 Turno de ${nom(juego.jugadorX)}: escribe *!ttt <1-9>*`;
+                    try {
+                        const { native: rust } = require('../utils/rustBridge');
+                        if (rust && typeof rust.renderTableroCardAsync === 'function') {
+                            const est = juego.tablero.map(c => c || '.').join('');
+                            const png = await rust.renderTableroCardAsync('ttt', 'TRES EN RAYA', 'Turno inicial: X - Usa !ttt <1-9>', est);
+                            if (Buffer.isBuffer(png) && png.length > 0) {
+                                return sock.sendMessage(chatId, { image: png, caption: capInicio, mentions: [juego.jugadorX, juego.jugadorO] }, { quoted: msg });
+                            }
+                        }
+                    } catch (_) { }
                     return sock.sendMessage(chatId, {
-                        text: `⭕❌ *¡QUE EMPIECE EL JUEGO!*\n━━━━━━━━━━━━━━\n❌ ${nom(juego.jugadorX)}  vs  ⭕ ${nom(juego.jugadorO)}\n\n${pintarTTT(juego.tablero)}\n👉 Turno de ${nom(juego.jugadorX)}: escribe *!ttt <1-9>*`,
+                        text: capInicio,
                         mentions: [juego.jugadorX, juego.jugadorO]
                     });
                 }
@@ -262,8 +273,19 @@ module.exports = {
             }
             juego.turno = juego.turno === 'X' ? 'O' : 'X';
             const toca = juego.turno === 'X' ? juego.jugadorX : juego.jugadorO;
+            const capTurno = `${pintarTTT(juego.tablero)}\n👉 Turno de ${nom(toca)}: *!ttt <1-9>*`;
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderTableroCardAsync === 'function') {
+                    const est = juego.tablero.map(c => c || '.').join('');
+                    const png = await rust.renderTableroCardAsync('ttt', 'TRES EN RAYA', `Turno de ${juego.turno} - !ttt <1-9>`, est);
+                    if (Buffer.isBuffer(png) && png.length > 0) {
+                        return sock.sendMessage(chatId, { image: png, caption: capTurno, mentions: [toca] }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
             return sock.sendMessage(chatId, {
-                text: `${pintarTTT(juego.tablero)}\n👉 Turno de ${nom(toca)}: *!ttt <1-9>*`,
+                text: capTurno,
                 mentions: [toca]
             });
         }
@@ -354,6 +376,25 @@ module.exports = {
             rows.forEach((r, i) => {
                 out += `${medallas[i] || `${i + 1}.`} @${(r.user_id || '').split('@')[0]} — ${r.total} mensajes\n`;
             });
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderListaCardAsync === 'function') {
+                    const maxMsgs = Math.max(1, ...rows.map(r => Number(r.total) || 0));
+                    const users = typeof db.obtenerUsuariosBatch === 'function'
+                        ? await db.obtenerUsuariosBatch(rows.map(r => r.user_id)).catch(() => ({}))
+                        : {};
+                    const tsv = rows.map((r, i) => {
+                        const u = users[r.user_id];
+                        const nm = u?.nombre_wa || u?.nombre || String(r.user_id || '').split('@')[0];
+                        const pct = Math.min(100, Math.max(8, Math.round(((Number(r.total) || 0) / maxMsgs) * 100)));
+                        return `#${i + 1} ${nm}\t${r.total} msgs\t${pct}\tbar`;
+                    }).join('\n');
+                    const png = await rust.renderListaCardAsync('TOP ACTIVOS DEL GRUPO', 'Mensajes acumulados recientes', '#a855f7', tsv);
+                    if (Buffer.isBuffer(png) && png.length > 0) {
+                        return sock.sendMessage(chatId, { image: png, caption: out, mentions: rows.map(r => r.user_id) }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
             return sock.sendMessage(chatId, { text: out, mentions: rows.map(r => r.user_id) });
         }
 

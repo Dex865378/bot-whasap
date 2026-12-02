@@ -346,6 +346,9 @@ const MENU_SECCIONES = [
             { cmd: '!letra <canción>', desc: 'Letra de la canción.' },
             { cmd: '!gstick <nombre> / !stick <nombre>', desc: 'Guarda stickers con nombre y recupéralos.' },
             { cmd: '!efectos / !meme / !optimizar', desc: 'Filtros rápidos, memes y compresión de stickers en Rust.' },
+            { cmd: '!stexto / !quote / !wanted / !marco', desc: 'Sticker animado de texto, citas, cartel Wanted y marcos.' },
+            { cmd: '!collage / !topdf / !reversa / !rapido', desc: 'Collages, fotos a PDF y efectos en stickers animados.' },
+            { cmd: '!ardilla / !grave / !robot / !eco', desc: 'Efectos de voz para notas de voz y audios.' },
             { cmd: '!wiki <texto> / !ascii <texto>', desc: 'Buscar en wiki o arte ASCII.' },
             { cmd: '!v <texto>', desc: 'Sticker con texto.' },
             { cmd: '!ver @usuario', desc: 'Ver foto de perfil de alguien.' },
@@ -441,8 +444,20 @@ module.exports = {
                     const textoSec = `${renderSeccionMenu(secHelp)}\n\n💡 _Usa *!menu* para ver todas las categorías._`;
                     return sock.sendMessage(chatId, { text: textoSec }, { quoted: msg });
                 }
+                let sug = '';
+                try {
+                    const { native: rust } = require('../utils/rustBridge');
+                    if (rust && typeof rust.buscarFuzzy === 'function') {
+                        const claves = Object.keys(helpData);
+                        const hits = rust.buscarFuzzy(commandName, claves, 2);
+                        const sugCmds = Array.isArray(hits) ? hits.map(h => claves[h.index]).filter(Boolean) : [];
+                        if (sugCmds.length > 0) {
+                            sug = `\n💡 ¿Quisiste decir: *${sugCmds.join('*, *')}*?`;
+                        }
+                    }
+                } catch (_) { }
                 return sock.sendMessage(chatId, {
-                    text: `❌ No tengo ayuda detallada para *${commandName}*.\n\nUsa *!menu* para ver las categorías disponibles.`
+                    text: `❌ No tengo ayuda detallada para *${commandName}*.${sug}\n\nUsa *!menu* para ver las categorías disponibles.`
                 }, { quoted: msg });
             }
 

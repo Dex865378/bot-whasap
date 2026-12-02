@@ -851,9 +851,689 @@ pub fn render_top_card_png(tema: &str, rows_tsv: &str) -> Option<Vec<u8>> {
     let fy = height - 22;
     let _ = write!(
         svg,
-        r##"  <text x="794" y="{fy}" text-anchor="end" font-family="{FONT_STACK}" font-size="11" fill="#64748b">DIKY ENGINE v4.3 HYBRID RUST</text>
+        r##"  <text x="794" y="{fy}" text-anchor="end" font-family="{FONT_STACK}" font-size="11" fill="#64748b">DIKY ENGINE v4.4 HYBRID RUST</text>
 </svg>"##
     );
 
     render_svg_a_png(&svg)
+}
+
+pub fn render_svg_to_rgba(svg: &str, expected_w: u32, expected_h: u32) -> Option<Vec<u8>> {
+    if svg.is_empty() || expected_w == 0 || expected_h == 0 {
+        return None;
+    }
+    let mut opts = usvg::Options::default();
+    opts.fontdb = get_font_db();
+    opts.font_family = "Segoe UI".to_string();
+
+    let tree = usvg::Tree::from_str(svg, &opts).ok()?;
+    let mut pixmap = tiny_skia::Pixmap::new(expected_w, expected_h)?;
+    resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());
+    Some(pixmap.take())
+}
+
+fn render_svg_pixmap(svg: &str) -> Option<tiny_skia::Pixmap> {
+    let mut opts = usvg::Options::default();
+    opts.fontdb = get_font_db();
+    opts.font_family = "Segoe UI".to_string();
+    let tree = usvg::Tree::from_str(svg, &opts).ok()?;
+    let sz = tree.size().to_int_size();
+    let mut pixmap = tiny_skia::Pixmap::new(sz.width(), sz.height())?;
+    resvg::render(&tree, tiny_skia::Transform::default(), &mut pixmap.as_mut());
+    Some(pixmap)
+}
+
+fn wrap_lines(s: &str, max_cols: usize, max_lines: usize) -> Vec<String> {
+    let clean = normalizar_texto_card(s, max_cols * max_lines + 16, "...");
+    let mut lines = Vec::with_capacity(max_lines);
+    let mut cur = String::new();
+    for word in clean.split_whitespace() {
+        let wlen = word.chars().count();
+        let clen = cur.chars().count();
+        if !cur.is_empty() && clen + 1 + wlen > max_cols {
+            lines.push(cur);
+            cur = String::new();
+            if lines.len() >= max_lines {
+                break;
+            }
+        }
+        if lines.len() >= max_lines {
+            break;
+        }
+        if !cur.is_empty() {
+            cur.push(' ');
+        }
+        if wlen > max_cols && cur.is_empty() {
+            cur.push_str(&word.chars().take(max_cols).collect::<String>());
+        } else {
+            cur.push_str(word);
+        }
+    }
+    if !cur.is_empty() && lines.len() < max_lines {
+        lines.push(cur);
+    }
+    if lines.is_empty() {
+        lines.push("...".to_string());
+    }
+    lines
+}
+
+fn blit_photo_cover(pixmap: &mut tiny_skia::Pixmap, photo: &[u8], dx: u32, dy: u32, dw: u32, dh: u32) -> bool {
+    let Ok(img) = image::load_from_memory(photo) else {
+        return false;
+    };
+    let rgba = img.to_rgba8();
+    let (sw, sh) = rgba.dimensions();
+    if sw == 0 || sh == 0 || dw == 0 || dh == 0 {
+        return false;
+    }
+    // Crop aspect center (object-fit: cover)
+    let target_ar = dw as f64 / dh as f64;
+    let src_ar = sw as f64 / sh as f64;
+    let (cx, cy, cw, ch) = if src_ar > target_ar {
+        let new_w = ((sh as f64 * target_ar).round() as u32).clamp(1, sw);
+        ((sw - new_w) / 2, 0, new_w, sh)
+    } else {
+        let new_h = ((sw as f64 / target_ar).round() as u32).clamp(1, sh);
+        (0, (sh - new_h) / 2, sw, new_h)
+    };
+    let cropped = image::imageops::crop_imm(&rgba, cx, cy, cw, ch).to_image();
+    let Ok(src_fir) = fast_image_resize::images::Image::from_vec_u8(
+        cw,
+        ch,
+        cropped.into_raw(),
+        fast_image_resize::PixelType::U8x4,
+    ) else {
+        return false;
+    };
+    let mut dst_fir = fast_image_resize::images::Image::new(dw, dh, fast_image_resize::PixelType::U8x4);
+    let mut resizer = fast_image_resize::Resizer::new();
+    let opts = fast_image_resize::ResizeOptions::new()
+        .resize_alg(fast_image_resize::ResizeAlg::Convolution(fast_image_resize::FilterType::Bilinear));
+    if resizer.resize(&src_fir, &mut dst_fir, Some(&opts)).is_err() {
+        return false;
+    }
+    let src_bytes = dst_fir.into_vec();
+    let pw = pixmap.width();
+    let ph = pixmap.height();
+    let dst = pixmap.data_mut();
+    for y in 0..dh {
+        let py = dy + y;
+        if py >= ph {
+            break;
+        }
+        for x in 0..dw {
+            let px = dx + x;
+            if px >= pw {
+                break;
+            }
+            let si = ((y * dw + x) * 4) as usize;
+            let di = ((py * pw + px) * 4) as usize;
+            let a = src_bytes[si + 3] as u32;
+            if a == 255 {
+                dst[di] = src_bytes[si];
+                dst[di + 1] = src_bytes[si + 1];
+                dst[di + 2] = src_bytes[si + 2];
+                dst[di + 3] = 255;
+            } else if a > 0 {
+                // premultiply
+                dst[di] = ((src_bytes[si] as u32 * a) / 255) as u8;
+                dst[di + 1] = ((src_bytes[si + 1] as u32 * a) / 255) as u8;
+                dst[di + 2] = ((src_bytes[si + 2] as u32 * a) / 255) as u8;
+                dst[di + 3] = a as u8;
+            }
+        }
+    }
+    true
+}
+
+/// #24 Sticker estilo WhatsApp Quote (burbuja 512x512 WebP transparente + EXIF).
+pub fn render_quote_sticker_webp(nombre: &str, texto: &str, pack: &str, autor: &str) -> Option<Vec<u8>> {
+    let nom = xml_escape(&normalizar_texto_card(nombre, 24, "Usuario"));
+    let inits = xml_escape(&iniciales_nombre(nombre));
+    let lines = wrap_lines(texto, 26, 6);
+    let bubble_h = 84 + (lines.len() as u32) * 32 + 24;
+    let bubble_y = (512u32.saturating_sub(bubble_h)) / 2;
+
+    let mut svg = String::with_capacity(2800);
+    let _ = write!(
+        svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="av" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#a855f7"/>
+    </linearGradient>
+  </defs>
+  <circle cx="54" cy="{av_y}" r="34" fill="url(#av)" stroke="#0f172a" stroke-width="3"/>
+  <text x="54" y="{av_ty}" text-anchor="middle" font-family="{FONT_STACK}" font-size="24" font-weight="bold" fill="#ffffff">{inits}</text>
+  <rect x="98" y="{bubble_y}" width="396" height="{bubble_h}" rx="24" fill="#182229" stroke="#2a3942" stroke-width="2"/>
+  <text x="122" y="{nom_y}" font-family="{FONT_STACK}" font-size="22" font-weight="bold" fill="#38bdf8">{nom}</text>
+"##,
+        av_y = bubble_y + 38,
+        av_ty = bubble_y + 47,
+        nom_y = bubble_y + 42
+    );
+
+    for (i, line) in lines.iter().enumerate() {
+        let ly = bubble_y + 80 + (i as u32) * 32;
+        let lx = xml_escape(line);
+        let _ = write!(
+            svg,
+            r##"  <text x="122" y="{ly}" font-family="{FONT_STACK}" font-size="23" fill="#e9edef">{lx}</text>
+"##
+        );
+    }
+    let _ = write!(
+        svg,
+        r##"  <text x="474" y="{fy}" text-anchor="end" font-family="{FONT_STACK}" font-size="13" fill="#8696a0">DIKY QUOTE</text>
+</svg>"##,
+        fy = bubble_y + bubble_h - 14
+    );
+
+    let pix = render_svg_pixmap(&svg)?;
+    // Un-premultiply? Quote background is opaque #182229 and transparent outside: alpha=0/255 mostly; edge pixels ok for WebP encoder.
+    let enc = webp::Encoder::from_rgba(pix.data(), 512, 512);
+    let mem = enc.encode(86.0);
+    let raw = mem.as_ref();
+    crate::media::agregar_exif_webp(raw, pack, autor).or_else(|| Some(raw.to_vec()))
+}
+
+/// #3 Cartel WANTED / SE BUSCA estilo RPG con foto opcional incrustada.
+pub fn render_wanted_card_png(photo: Option<&[u8]>, nombre: &str, bounty: &str) -> Option<Vec<u8>> {
+    let nom = xml_escape(&normalizar_texto_card(nombre, 20, "DESCONOCIDO").to_uppercase());
+    let inits = xml_escape(&iniciales_nombre(nombre));
+    let b_txt = xml_escape(&normalizar_texto_card(bounty, 18, "10,000"));
+
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="600" height="760" viewBox="0 0 600 760">
+  <defs>
+    <linearGradient id="parch" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#2b2114"/>
+      <stop offset="50%" stop-color="#1f170e"/>
+      <stop offset="100%" stop-color="#140f09"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#d97706"/>
+      <stop offset="50%" stop-color="#fde047"/>
+      <stop offset="100%" stop-color="#d97706"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="760" rx="22" fill="url(#parch)"/>
+  <rect x="18" y="18" width="564" height="724" rx="16" fill="none" stroke="url(#gold)" stroke-width="4"/>
+  <rect x="28" y="28" width="544" height="704" rx="12" fill="none" stroke="#92400e" stroke-width="1.5"/>
+  <text x="300" y="96" text-anchor="middle" font-family="{FONT_STACK}" font-size="56" font-weight="bold" fill="url(#gold)">SE BUSCA</text>
+  <text x="300" y="124" text-anchor="middle" font-family="{FONT_STACK}" font-size="16" font-weight="bold" fill="#d6d3d1">VIVO O MUERTO  •  DIKY BOUNTY</text>
+
+  <rect x="76" y="146" width="448" height="360" rx="10" fill="#0f0b07" stroke="#f59e0b" stroke-width="3"/>
+  <circle cx="300" cy="326" r="88" fill="#292524" stroke="#f59e0b" stroke-width="3"/>
+  <text x="300" y="346" text-anchor="middle" font-family="{FONT_STACK}" font-size="56" font-weight="bold" fill="#fde68a">{inits}</text>
+
+  <text x="300" y="566" text-anchor="middle" font-family="{FONT_STACK}" font-size="36" font-weight="bold" fill="#fef3c7">{nom}</text>
+  <rect x="96" y="592" width="408" height="76" rx="14" fill="#0c0a09" stroke="#f59e0b" stroke-width="2"/>
+  <text x="300" y="618" text-anchor="middle" font-family="{FONT_STACK}" font-size="13" font-weight="bold" fill="#fbbf24">RECOMPENSA</text>
+  <text x="300" y="654" text-anchor="middle" font-family="{FONT_STACK}" font-size="32" font-weight="bold" fill="#fde047">$ {b_txt} DIKY</text>
+  <text x="300" y="710" text-anchor="middle" font-family="{FONT_STACK}" font-size="13" fill="#a8a29e">EMITIDO POR EL GREMIO DIKY</text>
+</svg>"##
+    );
+
+    let mut pix = render_svg_pixmap(&svg)?;
+    if let Some(bytes) = photo {
+        blit_photo_cover(&mut pix, bytes, 82, 152, 436, 348);
+    }
+    pix.encode_png().ok()
+}
+
+/// #3 Marco decorativo (neon, polaroid, oro) sobre foto enviada/citada.
+pub fn render_marco_card_png(photo: &[u8], estilo: &str, titulo: &str) -> Option<Vec<u8>> {
+    let est = estilo.trim().to_ascii_lowercase();
+    let tit = xml_escape(&normalizar_texto_card(titulo, 26, "DIKY STUDIO"));
+
+    if est == "polaroid" {
+        let svg = format!(
+            r##"<svg xmlns="http://www.w3.org/2000/svg" width="600" height="700" viewBox="0 0 600 700">
+  <rect width="600" height="700" rx="12" fill="#f8fafc"/>
+  <rect x="34" y="34" width="532" height="520" fill="#0f172a"/>
+  <text x="300" y="632" text-anchor="middle" font-family="{FONT_STACK}" font-size="28" font-weight="bold" fill="#1e293b">{tit}</text>
+  <text x="300" y="664" text-anchor="middle" font-family="{FONT_STACK}" font-size="14" fill="#64748b">DIKY MEMORIES</text>
+</svg>"##
+        );
+        let mut pix = render_svg_pixmap(&svg)?;
+        if !blit_photo_cover(&mut pix, photo, 34, 34, 532, 520) {
+            return None;
+        }
+        return pix.encode_png().ok();
+    }
+
+    let (c1, c2, lbl) = if est == "oro" || est == "gold" {
+        ("#f59e0b", "#fde047", "EDICION DORADA")
+    } else {
+        ("#ec4899", "#38bdf8", "NEON FRAME")
+    };
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="600" height="600" viewBox="0 0 600 600">
+  <defs>
+    <linearGradient id="fr" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="{c1}"/>
+      <stop offset="100%" stop-color="{c2}"/>
+    </linearGradient>
+  </defs>
+  <rect width="600" height="600" rx="28" fill="#090d16"/>
+  <rect x="14" y="14" width="572" height="572" rx="22" fill="none" stroke="url(#fr)" stroke-width="8"/>
+  <rect x="36" y="36" width="528" height="492" rx="14" fill="#111827"/>
+  <text x="300" y="566" text-anchor="middle" font-family="{FONT_STACK}" font-size="18" font-weight="bold" fill="{c2}">{tit}  •  {lbl}</text>
+</svg>"##
+    );
+    let mut pix = render_svg_pixmap(&svg)?;
+    if !blit_photo_cover(&mut pix, photo, 38, 38, 524, 488) {
+        return None;
+    }
+    pix.encode_png().ok()
+}
+
+/// #9 Tarjeta visual !ship / !love.
+pub fn render_ship_card_png(nom1: &str, nom2: &str, pct: u32, veredicto: &str) -> Option<Vec<u8>> {
+    let pct_c = pct.min(100);
+    let n1 = xml_escape(&normalizar_texto_card(nom1, 18, "Persona 1"));
+    let n2 = xml_escape(&normalizar_texto_card(nom2, 18, "Persona 2"));
+    let i1 = xml_escape(&iniciales_nombre(nom1));
+    let i2 = xml_escape(&iniciales_nombre(nom2));
+    let verd = xml_escape(&normalizar_texto_card(veredicto, 40, "Afinidad calculada"));
+    let bar_w = ((700.0 * (pct_c as f64 / 100.0)).round() as u32).max(10);
+
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="840" height="380" viewBox="0 0 840 380">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#19081b"/>
+      <stop offset="50%" stop-color="#1e1033"/>
+      <stop offset="100%" stop-color="#0f172a"/>
+    </linearGradient>
+    <linearGradient id="love" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#f43f5e"/>
+      <stop offset="100%" stop-color="#ec4899"/>
+    </linearGradient>
+  </defs>
+  <rect width="840" height="380" rx="24" fill="url(#bg)"/>
+  <rect x="16" y="16" width="808" height="348" rx="18" fill="#090b14" fill-opacity="0.78" stroke="#be185d" stroke-opacity="0.55" stroke-width="1.5"/>
+  <rect x="16" y="16" width="808" height="6" rx="3" fill="url(#love)"/>
+  <text x="420" y="56" text-anchor="middle" font-family="{FONT_STACK}" font-size="16" font-weight="bold" fill="#f472b6">MEDIDOR DE COMPATIBILIDAD</text>
+
+  <circle cx="170" cy="148" r="50" fill="#1e293b" stroke="#38bdf8" stroke-width="3"/>
+  <text x="170" y="160" text-anchor="middle" font-family="{FONT_STACK}" font-size="32" font-weight="bold" fill="#bae6fd">{i1}</text>
+  <text x="170" y="224" text-anchor="middle" font-family="{FONT_STACK}" font-size="18" font-weight="bold" fill="#f8fafc">{n1}</text>
+
+  <circle cx="670" cy="148" r="50" fill="#1e293b" stroke="#f43f5e" stroke-width="3"/>
+  <text x="670" y="160" text-anchor="middle" font-family="{FONT_STACK}" font-size="32" font-weight="bold" fill="#fecdd3">{i2}</text>
+  <text x="670" y="224" text-anchor="middle" font-family="{FONT_STACK}" font-size="18" font-weight="bold" fill="#f8fafc">{n2}</text>
+
+  <!-- Corazon vectorial -->
+  <path d="M420 184 C420 184 358 144 358 106 C358 84 376 70 396 70 C410 70 420 82 420 82 C420 82 430 70 444 70 C464 70 482 84 482 106 C482 144 420 184 420 184 Z" fill="url(#love)"/>
+  <text x="420" y="138" text-anchor="middle" font-family="{FONT_STACK}" font-size="26" font-weight="bold" fill="#ffffff">{pct_c}%</text>
+
+  <rect x="70" y="254" width="700" height="22" rx="11" fill="#1e293b"/>
+  <rect x="70" y="254" width="{bar_w}" height="22" rx="11" fill="url(#love)"/>
+
+  <text x="420" y="320" text-anchor="middle" font-family="{FONT_STACK}" font-size="22" font-weight="bold" fill="#f9a8d4">{verd}</text>
+</svg>"##
+    );
+    render_svg_a_png(&svg)
+}
+
+/// #8 Tarjeta VS de combate (!duelo, !duelo_real, !lucha).
+pub fn render_vs_card_png(
+    titulo: &str,
+    nom_a: &str,
+    stat_a: &str,
+    nom_b: &str,
+    stat_b: &str,
+    ganador: &str,
+    detalle: &str,
+) -> Option<Vec<u8>> {
+    let tit = xml_escape(&normalizar_texto_card(titulo, 30, "COMBATE ARENA"));
+    let na = xml_escape(&normalizar_texto_card(nom_a, 18, "Luchador A"));
+    let sa = xml_escape(&normalizar_texto_card(stat_a, 24, "ATK"));
+    let ia = xml_escape(&iniciales_nombre(nom_a));
+    let nb = xml_escape(&normalizar_texto_card(nom_b, 18, "Luchador B"));
+    let sb = xml_escape(&normalizar_texto_card(stat_b, 24, "ATK"));
+    let ib = xml_escape(&iniciales_nombre(nom_b));
+    let win = xml_escape(&normalizar_texto_card(ganador, 26, "Empate"));
+    let det = xml_escape(&normalizar_texto_card(detalle, 54, "Combate resuelto"));
+
+    let svg = format!(
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="840" height="420" viewBox="0 0 840 420">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#081b33"/>
+      <stop offset="50%" stop-color="#111827"/>
+      <stop offset="100%" stop-color="#2b0916"/>
+    </linearGradient>
+    <linearGradient id="vs" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="100%" stop-color="#ef4444"/>
+    </linearGradient>
+  </defs>
+  <rect width="840" height="420" rx="24" fill="url(#bg)"/>
+  <rect x="16" y="16" width="808" height="388" rx="18" fill="#090d16" fill-opacity="0.72" stroke="#334155" stroke-width="1.5"/>
+  <text x="420" y="54" text-anchor="middle" font-family="{FONT_STACK}" font-size="20" font-weight="bold" fill="#fbbf24">{tit}</text>
+
+  <rect x="44" y="76" width="326" height="196" rx="16" fill="#0f172a" stroke="#38bdf8" stroke-width="2"/>
+  <circle cx="207" cy="134" r="36" fill="#1e293b" stroke="#38bdf8" stroke-width="2.5"/>
+  <text x="207" y="145" text-anchor="middle" font-family="{FONT_STACK}" font-size="24" font-weight="bold" fill="#bae6fd">{ia}</text>
+  <text x="207" y="206" text-anchor="middle" font-family="{FONT_STACK}" font-size="22" font-weight="bold" fill="#f8fafc">{na}</text>
+  <text x="207" y="238" text-anchor="middle" font-family="{FONT_STACK}" font-size="16" font-weight="bold" fill="#38bdf8">{sa}</text>
+
+  <rect x="470" y="76" width="326" height="196" rx="16" fill="#0f172a" stroke="#f43f5e" stroke-width="2"/>
+  <circle cx="633" cy="134" r="36" fill="#1e293b" stroke="#f43f5e" stroke-width="2.5"/>
+  <text x="633" y="145" text-anchor="middle" font-family="{FONT_STACK}" font-size="24" font-weight="bold" fill="#fecdd3">{ib}</text>
+  <text x="633" y="206" text-anchor="middle" font-family="{FONT_STACK}" font-size="22" font-weight="bold" fill="#f8fafc">{nb}</text>
+  <text x="633" y="238" text-anchor="middle" font-family="{FONT_STACK}" font-size="16" font-weight="bold" fill="#f43f5e">{sb}</text>
+
+  <circle cx="420" cy="174" r="34" fill="url(#vs)" stroke="#0f172a" stroke-width="4"/>
+  <text x="420" y="184" text-anchor="middle" font-family="{FONT_STACK}" font-size="24" font-weight="bold" fill="#ffffff">VS</text>
+
+  <rect x="44" y="294" width="752" height="90" rx="16" fill="#111827" stroke="#fbbf24" stroke-width="2"/>
+  <text x="420" y="328" text-anchor="middle" font-family="{FONT_STACK}" font-size="22" font-weight="bold" fill="#fde047">GANADOR: {win}</text>
+  <text x="420" y="362" text-anchor="middle" font-family="{FONT_STACK}" font-size="15" fill="#cbd5e1">{det}</text>
+</svg>"##
+    );
+    render_svg_a_png(&svg)
+}
+
+/// #10, #11, #25 Tarjeta modular multipropósito para !inventario, !tienda, !logros, !tareas y !topactivos.
+/// Cada fila TSV: `label\tvalor\tpct_0_a_100\testado` (estado: `ok` | `lock` | `bar` | `pill`)
+pub fn render_lista_card_png(titulo: &str, subtitulo: &str, acento: &str, rows_tsv: &str) -> Option<Vec<u8>> {
+    struct Row {
+        label: String,
+        valor: String,
+        pct: u32,
+        estado: String,
+    }
+    let mut rows = Vec::new();
+    for line in rows_tsv.lines().take(12) {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        rows.push(Row {
+            label: normalizar_texto_card(cols.first().copied().unwrap_or("Item"), 34, "Item"),
+            valor: normalizar_texto_card(cols.get(1).copied().unwrap_or(""), 22, ""),
+            pct: cols.get(2).and_then(|s| s.parse::<u32>().ok()).unwrap_or(0).min(100),
+            estado: cols.get(3).copied().unwrap_or("pill").trim().to_ascii_lowercase(),
+        });
+    }
+    if rows.is_empty() {
+        return None;
+    }
+
+    let ac = if acento.starts_with('#') && acento.len() == 7 {
+        acento
+    } else {
+        "#38bdf8"
+    };
+    let row_h = 52u32;
+    let height = 132 + (rows.len() as u32) * row_h + 34;
+    let tit = xml_escape(&normalizar_texto_card(titulo, 32, "LISTA DIKY"));
+    let sub = xml_escape(&normalizar_texto_card(subtitulo, 48, ""));
+
+    let mut svg = String::with_capacity(5000);
+    let _ = write!(
+        svg,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" width="840" height="{height}" viewBox="0 0 840 {height}">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#070b14"/>
+      <stop offset="100%" stop-color="#111827"/>
+    </linearGradient>
+  </defs>
+  <rect width="840" height="{height}" rx="24" fill="url(#bg)"/>
+  <rect x="16" y="16" width="808" height="{h_in}" rx="18" fill="#0b1120" fill-opacity="0.86" stroke="#334155" stroke-width="1.5"/>
+  <rect x="16" y="16" width="808" height="6" rx="3" fill="{ac}"/>
+  <text x="48" y="62" font-family="{FONT_STACK}" font-size="26" font-weight="bold" fill="#f8fafc">{tit}</text>
+  <text x="48" y="88" font-family="{FONT_STACK}" font-size="14" fill="#94a3b8">{sub}</text>
+"##,
+        h_in = height - 32
+    );
+
+    for (i, r) in rows.iter().enumerate() {
+        let y = 112 + (i as u32) * row_h;
+        let lbl = xml_escape(&r.label);
+        let val = xml_escape(&r.valor);
+        let ty = y + 28;
+        let _ = write!(
+            svg,
+            r##"  <rect x="44" y="{y}" width="752" height="42" rx="11" fill="#111827" stroke="#1e293b" stroke-width="1.2"/>
+"##
+        );
+        if r.estado == "bar" && r.pct > 0 {
+            let bw = ((752.0 * (r.pct as f64 / 100.0)).round() as u32).max(16);
+            let _ = write!(
+                svg,
+                r##"  <rect x="44" y="{y}" width="{bw}" height="42" rx="11" fill="{ac}" fill-opacity="0.16"/>
+"##
+            );
+        }
+        let dot_color = match r.estado.as_str() {
+            "ok" => "#22c55e",
+            "lock" => "#64748b",
+            _ => ac,
+        };
+        let cy = y + 21;
+        let val_color = match r.estado.as_str() {
+            "ok" => "#4ade80",
+            "lock" => "#94a3b8",
+            _ => "#fbbf24",
+        };
+        let _ = write!(
+            svg,
+            r##"  <circle cx="66" cy="{cy}" r="6" fill="{dot_color}"/>
+  <text x="86" y="{ty}" font-family="{FONT_STACK}" font-size="17" font-weight="bold" fill="#f1f5f9">{lbl}</text>
+  <text x="774" y="{ty}" text-anchor="end" font-family="{FONT_STACK}" font-size="16" font-weight="bold" fill="{val_color}">{val}</text>
+"##
+        );
+    }
+
+    let fy = height - 20;
+    let _ = write!(
+        svg,
+        r##"  <text x="794" y="{fy}" text-anchor="end" font-family="{FONT_STACK}" font-size="11" fill="#64748b">DIKY ENGINE v4.4 HYBRID RUST</text>
+</svg>"##
+    );
+    render_svg_a_png(&svg)
+}
+
+/// #7 Tableros gráficos vectoriales para !ttt, !c4, !naval y !ahorcado.
+pub fn render_tablero_card_png(tipo: &str, titulo: &str, subtitulo: &str, estado: &str) -> Option<Vec<u8>> {
+    let kind = tipo.trim().to_ascii_lowercase();
+    let tit = xml_escape(&normalizar_texto_card(titulo, 30, "JUEGO DIKY"));
+    let sub = xml_escape(&normalizar_texto_card(subtitulo, 46, "Tu turno"));
+
+    match kind.as_str() {
+        "ttt" => {
+            let cells: Vec<char> = estado.chars().take(9).collect();
+            let mut svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="600" height="640" viewBox="0 0 600 640">
+  <rect width="600" height="640" rx="24" fill="#090d16"/>
+  <rect x="16" y="16" width="568" height="608" rx="18" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+  <text x="300" y="58" text-anchor="middle" font-family="{FONT_STACK}" font-size="24" font-weight="bold" fill="#f8fafc">{tit}</text>
+  <text x="300" y="86" text-anchor="middle" font-family="{FONT_STACK}" font-size="15" fill="#94a3b8">{sub}</text>
+"##
+            );
+            for i in 0..9 {
+                let col = (i % 3) as u32;
+                let row = (i / 3) as u32;
+                let x = 75 + col * 155;
+                let y = 118 + row * 155;
+                let ch = cells.get(i).copied().unwrap_or('.');
+                let stroke = if ch == 'X' { "#38bdf8" } else if ch == 'O' { "#f43f5e" } else { "#1e293b" };
+                let _ = write!(
+                    svg,
+                    r##"  <rect x="{x}" y="{y}" width="140" height="140" rx="18" fill="#111827" stroke="{stroke}" stroke-width="3"/>
+"##
+                );
+                if ch == 'X' {
+                    let _ = write!(
+                        svg,
+                        r##"  <line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" stroke="#38bdf8" stroke-width="12" stroke-linecap="round"/>
+  <line x1="{x2}" y1="{y1}" x2="{x1}" y2="{y2}" stroke="#38bdf8" stroke-width="12" stroke-linecap="round"/>
+"##,
+                        x1 = x + 36,
+                        y1 = y + 36,
+                        x2 = x + 104,
+                        y2 = y + 104
+                    );
+                } else if ch == 'O' {
+                    let _ = write!(
+                        svg,
+                        r##"  <circle cx="{cx}" cy="{cy}" r="38" fill="none" stroke="#f43f5e" stroke-width="12"/>
+"##,
+                        cx = x + 70,
+                        cy = y + 70
+                    );
+                } else {
+                    let _ = write!(
+                        svg,
+                        r##"  <text x="{cx}" y="{ty}" text-anchor="middle" font-family="{FONT_STACK}" font-size="36" font-weight="bold" fill="#475569">{num}</text>
+"##,
+                        cx = x + 70,
+                        ty = y + 84,
+                        num = i + 1
+                    );
+                }
+            }
+            svg.push_str("</svg>");
+            render_svg_a_png(&svg)
+        }
+        "c4" => {
+            let cells: Vec<char> = estado.chars().take(42).collect();
+            let mut svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="720" height="640" viewBox="0 0 720 640">
+  <rect width="720" height="640" rx="24" fill="#090d16"/>
+  <text x="360" y="52" text-anchor="middle" font-family="{FONT_STACK}" font-size="25" font-weight="bold" fill="#f8fafc">{tit}</text>
+  <text x="360" y="80" text-anchor="middle" font-family="{FONT_STACK}" font-size="15" fill="#94a3b8">{sub}</text>
+  <rect x="64" y="102" width="592" height="476" rx="22" fill="#1d4ed8" stroke="#3b82f6" stroke-width="3"/>
+"##
+            );
+            for c in 0..7u32 {
+                let cx = 114 + c * 82;
+                let _ = write!(
+                    svg,
+                    r##"  <text x="{cx}" y="612" text-anchor="middle" font-family="{FONT_STACK}" font-size="22" font-weight="bold" fill="#38bdf8">{num}</text>
+"##,
+                    num = c + 1
+                );
+            }
+            for r in 0..6u32 {
+                for c in 0..7u32 {
+                    let ch = cells.get((r * 7 + c) as usize).copied().unwrap_or('.');
+                    let fill = match ch {
+                        'R' => "#ef4444",
+                        'A' => "#facc15",
+                        _ => "#090d16",
+                    };
+                    let cx = 114 + c * 82;
+                    let cy = 148 + r * 76;
+                    let _ = write!(
+                        svg,
+                        r##"  <circle cx="{cx}" cy="{cy}" r="30" fill="{fill}" stroke="#1e3a8a" stroke-width="2"/>
+"##
+                    );
+                }
+            }
+            svg.push_str("</svg>");
+            render_svg_a_png(&svg)
+        }
+        "naval" => {
+            let cells: Vec<char> = estado.chars().take(25).collect();
+            let cols_lbl = ["A", "B", "C", "D", "E"];
+            let mut svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="640" height="660" viewBox="0 0 640 660">
+  <rect width="640" height="660" rx="24" fill="#06121e"/>
+  <rect x="16" y="16" width="608" height="628" rx="18" fill="#0b1a2b" stroke="#0e7490" stroke-width="2"/>
+  <text x="320" y="56" text-anchor="middle" font-family="{FONT_STACK}" font-size="24" font-weight="bold" fill="#67e8f9">{tit}</text>
+  <text x="320" y="84" text-anchor="middle" font-family="{FONT_STACK}" font-size="15" fill="#94a3b8">{sub}</text>
+"##
+            );
+            for c in 0..5u32 {
+                let cx = 140 + c * 92;
+                let lbl = cols_lbl[c as usize];
+                let _ = write!(
+                    svg,
+                    r##"  <text x="{cx}" y="120" text-anchor="middle" font-family="{FONT_STACK}" font-size="20" font-weight="bold" fill="#22d3ee">{lbl}</text>
+"##
+                );
+            }
+            for r in 0..5u32 {
+                let cy_lbl = 186 + r * 92;
+                let _ = write!(
+                    svg,
+                    r##"  <text x="64" y="{cy_lbl}" text-anchor="middle" font-family="{FONT_STACK}" font-size="20" font-weight="bold" fill="#22d3ee">{num}</text>
+"##,
+                    num = r + 1
+                );
+                for c in 0..5u32 {
+                    let ch = cells.get((r * 5 + c) as usize).copied().unwrap_or('.');
+                    let x = 98 + c * 92;
+                    let y = 134 + r * 92;
+                    let (fill, sym, sc) = match ch {
+                        'H' => ("#7f1d1d", "X", "#f87171"),
+                        'M' => ("#0e7490", "•", "#67e8f9"),
+                        _ => ("#0f172a", "", "#334155"),
+                    };
+                    let _ = write!(
+                        svg,
+                        r##"  <rect x="{x}" y="{y}" width="84" height="84" rx="12" fill="{fill}" stroke="#164e63" stroke-width="2"/>
+  <text x="{cx}" y="{ty}" text-anchor="middle" font-family="{FONT_STACK}" font-size="34" font-weight="bold" fill="{sc}">{sym}</text>
+"##,
+                        cx = x + 42,
+                        ty = y + 54
+                    );
+                }
+            }
+            svg.push_str("</svg>");
+            render_svg_a_png(&svg)
+        }
+        "ahorcado" => {
+            let mut parts = estado.splitn(2, '|');
+            let vidas = parts.next().and_then(|s| s.parse::<u32>().ok()).unwrap_or(4).min(6);
+            let oculto = xml_escape(&normalizar_texto_card(parts.next().unwrap_or("_ _"), 36, "_ _"));
+            let errores = 4u32.saturating_sub(vidas.min(4));
+            let mut svg = format!(
+                r##"<svg xmlns="http://www.w3.org/2000/svg" width="680" height="460" viewBox="0 0 680 460">
+  <rect width="680" height="460" rx="24" fill="#090d16"/>
+  <rect x="16" y="16" width="648" height="428" rx="18" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+  <text x="340" y="56" text-anchor="middle" font-family="{FONT_STACK}" font-size="24" font-weight="bold" fill="#f8fafc">{tit}</text>
+  <text x="340" y="84" text-anchor="middle" font-family="{FONT_STACK}" font-size="14" fill="#94a3b8">{sub}</text>
+  <!-- Horca -->
+  <line x1="70" y1="360" x2="210" y2="360" stroke="#94a3b8" stroke-width="6" stroke-linecap="round"/>
+  <line x1="115" y1="360" x2="115" y2="128" stroke="#94a3b8" stroke-width="6" stroke-linecap="round"/>
+  <line x1="115" y1="128" x2="225" y2="128" stroke="#94a3b8" stroke-width="6" stroke-linecap="round"/>
+  <line x1="225" y1="128" x2="225" y2="162" stroke="#f59e0b" stroke-width="4" stroke-linecap="round"/>
+"##
+            );
+            if errores >= 1 {
+                svg.push_str(r##"  <circle cx="225" cy="186" r="24" fill="none" stroke="#f43f5e" stroke-width="5"/>"##);
+            }
+            if errores >= 2 {
+                svg.push_str(r##"  <line x1="225" y1="210" x2="225" y2="282" stroke="#f43f5e" stroke-width="5" stroke-linecap="round"/>"##);
+            }
+            if errores >= 3 {
+                svg.push_str(r##"  <line x1="225" y1="228" x2="190" y2="262" stroke="#f43f5e" stroke-width="5" stroke-linecap="round"/>
+  <line x1="225" y1="228" x2="260" y2="262" stroke="#f43f5e" stroke-width="5" stroke-linecap="round"/>"##);
+            }
+            if errores >= 4 {
+                svg.push_str(r##"  <line x1="225" y1="282" x2="196" y2="328" stroke="#f43f5e" stroke-width="5" stroke-linecap="round"/>
+  <line x1="225" y1="282" x2="254" y2="328" stroke="#f43f5e" stroke-width="5" stroke-linecap="round"/>"##);
+            }
+            let _ = write!(
+                svg,
+                r##"  <rect x="290" y="170" width="346" height="120" rx="16" fill="#111827" stroke="#38bdf8" stroke-width="2"/>
+  <text x="463" y="210" text-anchor="middle" font-family="{FONT_STACK}" font-size="14" font-weight="bold" fill="#94a3b8">VIDAS RESTANTES: {vidas}</text>
+  <text x="463" y="256" text-anchor="middle" font-family="{FONT_STACK}" font-size="28" font-weight="bold" fill="#fde047">{oculto}</text>
+</svg>"##
+            );
+            render_svg_a_png(&svg)
+        }
+        _ => None,
+    }
 }

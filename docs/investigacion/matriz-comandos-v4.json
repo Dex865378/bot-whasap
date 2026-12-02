@@ -1,9 +1,44 @@
 {
-  "total": 262,
-  "passed": 262,
+  "total": 277,
+  "passed": 277,
   "failed": 0,
   "externalRequestsInterceptedOffline": 0,
   "results": [
+    {
+      "file": "audiofx.js",
+      "command": "!ardilla",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "audiofx.js",
+      "command": "!grave",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "audiofx.js",
+      "command": "!robot",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "audiofx.js",
+      "command": "!eco",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "audiofx.js",
+      "command": "!reversa_audio",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
     {
       "file": "casino.js",
       "command": "!slot",
@@ -588,6 +623,76 @@
     {
       "file": "efectos.js",
       "command": "!optimizar",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "efectos.js",
+      "command": "!stexto",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "efectos.js",
+      "command": "!wanted",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "efectos.js",
+      "command": "!marco",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "efectos.js",
+      "command": "!collage",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "efectos.js",
+      "command": "!reversa",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "efectos.js",
+      "command": "!rapido",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "efectos.js",
+      "command": "!lento",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "efectos.js",
+      "command": "!topdf",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "efectos.js",
+      "command": "!quote",
+      "status": "PASS",
+      "responses": 1,
+      "error": null
+    },
+    {
+      "file": "efectos.js",
+      "command": "!cita",
       "status": "PASS",
       "responses": 1,
       "error": null

@@ -33,10 +33,10 @@ async function test(name, fn) {
 }
 
 (async () => {
-    await test('v4.3.0 Rust engine loaded', () => {
+    await test('v4.3+ Rust engine loaded', () => {
         const info = getInfo();
         assert.strictEqual(info.active, true);
-        assert.strictEqual(info.engine, 'diky_core-4.3.0-rust');
+        assert.match(info.engine, /^diky_core-4\.\d+\.\d+-rust$/);
     });
 
     await test('tarjetas visuales (perfil, parque, mejor, top) soportan nombres Unicode raros sin fallar', async () => {

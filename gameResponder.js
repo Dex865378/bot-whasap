@@ -459,7 +459,19 @@ async function handleGameResponse(sock, msg, context) {
                 if (esApuestaH2) await db.sumarMonedas(sender, premioH2).catch(() => {});
                 await sock.sendMessage(chatId, { text: `🎉 ¡GANASTE! Era *${juego.palabra.toUpperCase()}*\n💰 +${premioH2} diky | ✨ +50 XP${esApuestaH2 ? '\n💰 ¡Apuesta duplicada (x2)!' : (pagadoH2 ? '' : db.NOTA_ANTIFARMA)}` }, { quoted: msg });
             } else {
-                await sock.sendMessage(chatId, { text: `✅ ¡Letra correcta!\n\nPalabra: \`${juego.oculto.toUpperCase()}\`` });
+                const capOk = `✅ ¡Letra correcta!\n\nPalabra: \`${juego.oculto.toUpperCase()}\``;
+                try {
+                    const { native: rust } = require('./utils/rustBridge');
+                    if (rust && typeof rust.renderTableroCardAsync === 'function') {
+                        const est = `${juego.vidas}|${juego.oculto.toUpperCase().split('').join(' ')}`;
+                        const png = await rust.renderTableroCardAsync('ahorcado', 'AHORCADO', 'Letra correcta!', est);
+                        if (Buffer.isBuffer(png) && png.length > 0) {
+                            await sock.sendMessage(chatId, { image: png, caption: capOk });
+                            return true;
+                        }
+                    }
+                } catch (_) { }
+                await sock.sendMessage(chatId, { text: capOk });
             }
             return true;
         } else {
@@ -468,7 +480,19 @@ async function handleGameResponse(sock, msg, context) {
                 delete botState.juegos[chatId];
                 await sock.sendMessage(chatId, { text: `💀 *GAME OVER*\nLa palabra era: *${juego.palabra.toUpperCase()}*${juego.apuesta > 0 ? `\n💸 Perdiste tu apuesta de *${juego.apuesta}* diky.` : ''}` });
             } else {
-                await sock.sendMessage(chatId, { text: `❌ Letra incorrecta. ❤️ ${juego.vidas} vidas.` });
+                const capErr = `❌ Letra incorrecta. ❤️ ${juego.vidas} vidas.`;
+                try {
+                    const { native: rust } = require('./utils/rustBridge');
+                    if (rust && typeof rust.renderTableroCardAsync === 'function') {
+                        const est = `${juego.vidas}|${juego.oculto.toUpperCase().split('').join(' ')}`;
+                        const png = await rust.renderTableroCardAsync('ahorcado', 'AHORCADO', 'Letra incorrecta', est);
+                        if (Buffer.isBuffer(png) && png.length > 0) {
+                            await sock.sendMessage(chatId, { image: png, caption: capErr });
+                            return true;
+                        }
+                    }
+                } catch (_) { }
+                await sock.sendMessage(chatId, { text: capErr });
             }
             return true;
         }

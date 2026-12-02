@@ -475,3 +475,140 @@ pub fn lat_summary() -> Option<(usize, u64, u64, u64, Vec<(String, u32, u64)>)> 
     top.truncate(5);
     Some((n, p50, p95, max, top))
 }
+
+// ============================================================================
+// 5. SMART SPAM / FLOOD DETECTOR (Bounded off-heap trigram Jaccard, < 150 KB)
+// ============================================================================
+
+const SPAM_MAX_KEYS: usize = 300;
+const SPAM_WINDOW_MS: u64 = 25_000;
+const SPAM_MAX_MSGS: usize = 6;
+
+fn normalize_spam_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len().min(160));
+    let mut prev_space = true;
+    for ch in s.chars().take(200) {
+        if ch.is_whitespace() {
+            if !prev_space {
+                out.push(' ');
+                prev_space = true;
+            }
+        } else {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
+            prev_space = false;
+        }
+    }
+    out.trim().to_string()
+}
+
+fn trigrams(s: &str) -> Vec<u32> {
+    let chars: Vec<char> = s.chars().collect();
+    if chars.len() < 3 {
+        let mut h = 0u32;
+        for c in chars {
+            h = h.wrapping_mul(31).wrapping_add(c as u32);
+        }
+        return vec![h];
+    }
+    let mut out = Vec::with_capacity(chars.len() - 2);
+    for w in chars.windows(3) {
+        let code = ((w[0] as u32 & 0x3FF) << 20)
+            | ((w[1] as u32 & 0x3FF) << 10)
+            | (w[2] as u32 & 0x3FF);
+        out.push(code);
+    }
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+fn trigram_jaccard_pct(a: &[u32], b: &[u32]) -> u32 {
+    if a.is_empty() || b.is_empty() {
+        return 0;
+    }
+    let (mut i, mut j, mut inter) = (0usize, 0usize, 0usize);
+    while i < a.len() && j < b.len() {
+        if a[i] == b[j] {
+            inter += 1;
+            i += 1;
+            j += 1;
+        } else if a[i] < b[j] {
+            i += 1;
+        } else {
+            j += 1;
+        }
+    }
+    let union = a.len() + b.len() - inter;
+    if union == 0 {
+        0
+    } else {
+        ((inter * 100) / union) as u32
+    }
+}
+
+struct SpamTracker {
+    entries: HashMap<String, (u64, VecDeque<(u64, Vec<u32>)>)>,
+    order: VecDeque<String>,
+}
+
+static SPAM_STORE: OnceLock<Mutex<SpamTracker>> = OnceLock::new();
+
+pub fn spam_check(key: &str, text: &str, now_ms: u64) -> (bool, u32, u32) {
+    let norm = normalize_spam_text(text);
+    if norm.len() < 3 {
+        return (false, 0, 1);
+    }
+    let tris = trigrams(&norm);
+    let cutoff = now_ms.saturating_sub(SPAM_WINDOW_MS);
+
+    let store = SPAM_STORE.get_or_init(|| {
+        Mutex::new(SpamTracker {
+            entries: HashMap::with_capacity(128),
+            order: VecDeque::with_capacity(SPAM_MAX_KEYS),
+        })
+    });
+    let mut g = store.lock().unwrap();
+    if !g.entries.contains_key(key) {
+        if g.entries.len() >= SPAM_MAX_KEYS {
+            if let Some(old) = g.order.pop_front() {
+                g.entries.remove(&old);
+            }
+        }
+        g.order.push_back(key.to_string());
+    }
+
+    let entry = g
+        .entries
+        .entry(key.to_string())
+        .or_insert_with(|| (now_ms, VecDeque::with_capacity(SPAM_MAX_MSGS)));
+    entry.0 = now_ms;
+    while let Some(&(ts, _)) = entry.1.front() {
+        if ts < cutoff {
+            entry.1.pop_front();
+        } else {
+            break;
+        }
+    }
+
+    let mut max_sim = 0u32;
+    let mut similar_count = 1u32;
+    for (_, prev_tris) in &entry.1 {
+        let sim = trigram_jaccard_pct(&tris, prev_tris);
+        if sim > max_sim {
+            max_sim = sim;
+        }
+        if sim >= 70 {
+            similar_count += 1;
+        }
+    }
+
+    if entry.1.len() >= SPAM_MAX_MSGS {
+        entry.1.pop_front();
+    }
+    entry.1.push_back((now_ms, tris));
+
+    let is_spam = similar_count >= 3 && max_sim >= 70;
+    (is_spam, max_sim, similar_count)
+}

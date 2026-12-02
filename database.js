@@ -4,6 +4,7 @@
  */
 const { createClient } = require('@libsql/client');
 require('dotenv').config();
+const { localCache } = require('./utils/localCache');
 
 let dbClient = null;
 let connected = false;
@@ -290,6 +291,11 @@ async function obtenerUsuario(userId) {
     if (!connected) return null;
     const cached = userCache.get(userId);
     if (cached && (Date.now() - cached.time < 30000)) return cached.data; // 30 seg cache
+    const diskCached = localCache.get(`u:${userId}`);
+    if (diskCached) {
+        userCache.set(userId, { data: diskCached, time: Date.now() });
+        return diskCached;
+    }
 
     if (inflightUsers.has(userId)) return inflightUsers.get(userId);
 
@@ -305,7 +311,10 @@ async function obtenerUsuario(userId) {
                 const created = await dbClient.execute({ sql: 'SELECT * FROM usuarios WHERE user_id = ?', args: [userId] });
                 data = created.rows[0] || null;
             }
-            if (data) userCache.set(userId, { data, time: Date.now() });
+            if (data) {
+                userCache.set(userId, { data, time: Date.now() });
+                localCache.set(`u:${userId}`, data, 180000);
+            }
             return data;
         } catch (e) { return null; }
         finally { inflightUsers.delete(userId); }
@@ -367,11 +376,16 @@ async function actualizarUsuario(userId, campos) {
     // Actualizar caché para respuesta inmediata
     if (userCache.has(userId)) {
         const cached = userCache.get(userId);
+        const merged = { ...(cached?.data || {}), ...campos };
         userCache.set(userId, {
-            data: { ...(cached?.data || {}), ...campos },
+            data: merged,
             time: Date.now()
         });
+        localCache.set(`u:${userId}`, merged, 180000);
+    } else {
+        localCache.del(`u:${userId}`);
     }
+    localCache.delPrefix('top:');
 
     if (!connected) return false;
     try {
@@ -398,6 +412,8 @@ async function incrementarCampo(userId, campo, valor) {
         });
         // Invalidar caché ya que el valor cambió en DB
         userCache.delete(userId);
+        localCache.del(`u:${userId}`);
+        localCache.delPrefix('top:m:');
         return true;
     } catch (e) {
         console.error(`❌ [DB] Error incrementarCampo:`, e.message);
@@ -443,6 +459,8 @@ async function sumarMonedas(userId, cantidad) {
             });
         }
         userCache.delete(userId);
+        localCache.del(`u:${userId}`);
+        localCache.delPrefix('top:m:');
         return true;
     } catch (e) {
         console.error(`❌ [DB] Error sumarMonedas:`, e.message);
@@ -1091,13 +1109,27 @@ async function setAntifarma(chatId, on, por = '') {
 const NOTA_ANTIFARMA = '\n⏳ _Límite anti-farma (5 premios/hora): los diky de este premio quedan pendientes._';
 
 async function obtenerTopMonedas(limit = 10) {
+    const ck = `top:m:${limit}`;
+    const hit = localCache.get(ck);
+    if (Array.isArray(hit)) return hit;
     if (!connected) await init();
-    try { const rs = await dbClient.execute({ sql: `SELECT user_id, nombre, nombre_wa, monedas FROM usuarios ORDER BY monedas DESC LIMIT ?`, args: [limit] }); return rs.rows; } catch (e) { return []; }
+    try {
+        const rs = await dbClient.execute({ sql: `SELECT user_id, nombre, nombre_wa, monedas FROM usuarios ORDER BY monedas DESC LIMIT ?`, args: [limit] });
+        if (Array.isArray(rs.rows)) localCache.set(ck, rs.rows, 45000);
+        return rs.rows;
+    } catch (e) { return []; }
 }
 
 async function obtenerTopNivel(limit = 10) {
+    const ck = `top:n:${limit}`;
+    const hit = localCache.get(ck);
+    if (Array.isArray(hit)) return hit;
     if (!connected) await init();
-    try { const rs = await dbClient.execute({ sql: `SELECT user_id, nombre, nombre_wa, nivel, xp FROM usuarios ORDER BY nivel DESC, xp DESC LIMIT ?`, args: [limit] }); return rs.rows; } catch (e) { return []; }
+    try {
+        const rs = await dbClient.execute({ sql: `SELECT user_id, nombre, nombre_wa, nivel, xp FROM usuarios ORDER BY nivel DESC, xp DESC LIMIT ?`, args: [limit] });
+        if (Array.isArray(rs.rows)) localCache.set(ck, rs.rows, 45000);
+        return rs.rows;
+    } catch (e) { return []; }
 }
 
 // --- Warns (advertencias por grupo, 3 = expulsión) ---

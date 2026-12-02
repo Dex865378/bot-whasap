@@ -237,7 +237,31 @@ module.exports = {
                 '10. Grimorio de Diky - 📖 250k (Poder ancestral)',
                 '13. Fragmento Estelar - ✨ 500k (¿?)'
             ];
-            return sock.sendMessage(chatId, { text: `🛒 **TIENDA DIKY - STOCK ACTUAL**\n━━━━━━━━━━━━━━\n${itms.join('\n')}\n━━━━━━━━━━━━━━\n💡 !comprar <número>` });
+            const txtTienda = `🛒 **TIENDA DIKY - STOCK ACTUAL**\n━━━━━━━━━━━━━━\n${itms.join('\n')}\n━━━━━━━━━━━━━━\n💡 !comprar <número>`;
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderListaCardAsync === 'function') {
+                    const rows = [
+                        '#1 Pico de Platino (50u)\t10,000 D\t100\tpill',
+                        '#2 Cebo Legendario (50u)\t5,000 D\t100\tpill',
+                        '#3 Ticket Loteria\t1,000 D\t100\tpill',
+                        '#4 Escudo de Oro (2h)\t8,000 D\t100\tpill',
+                        '#5 Guardaespalda (2h)\t20,000 D\t100\tpill',
+                        '#6 Tarjeta Silencio (5m)\t12,000 D\t100\tpill',
+                        '#7 Pocion de XP (+1000)\t10,000 D\t100\tpill',
+                        '#8 Fruta del Diablo\t25,000 D\t100\tpill',
+                        '#9 Anillo de Bodas\t75,000 D\t100\tpill',
+                        '#11 Brujula del Destino\t12,000 D\t100\tpill',
+                        '#14 Pokebola | #15 Comida\t2k / 500\t100\tpill',
+                        '#10 Grimorio | #13 Fragmento\t250k / 500k\t100\tok'
+                    ].join('\n');
+                    const card = await rust.renderListaCardAsync('TIENDA DIKY', 'Usa !comprar <numero> para adquirir un objeto', '#f59e0b', rows);
+                    if (Buffer.isBuffer(card) && card.length > 0) {
+                        return sock.sendMessage(chatId, { image: card, caption: txtTienda }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
+            return sock.sendMessage(chatId, { text: txtTienda });
         }
 
         // !comprar
@@ -672,6 +696,22 @@ module.exports = {
             if (maxPages > 1) {
                 m += `💡 _Usa !inventario ${page < maxPages ? page + 1 : 1} para ver más._`;
             }
+
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderListaCardAsync === 'function' && currentItems.length > 0) {
+                    const maxVal = Math.max(1, ...currentItems.map(([, v]) => Number(v) || 0));
+                    const rows = currentItems.map(([k, v]) => {
+                        const pct = Math.min(100, Math.max(10, Math.round(((Number(v) || 0) / maxVal) * 100)));
+                        return `${String(k).toUpperCase()}\tx${v}\t${pct}\tbar`;
+                    }).join('\n');
+                    const nom = u?.nombre_wa || u?.nombre || sender.split('@')[0];
+                    const card = await rust.renderListaCardAsync(`INVENTARIO DE ${nom}`, `Pagina ${page}/${maxPages} (${itemsValidos.length} tipos)`, '#10b981', rows);
+                    if (Buffer.isBuffer(card) && card.length > 0) {
+                        return sock.sendMessage(chatId, { image: card, caption: m }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
 
             return sock.sendMessage(chatId, { text: m });
         }

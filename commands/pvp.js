@@ -378,8 +378,19 @@ module.exports = {
                 if (sub === 'no' && soyA) { delete botState.juegos[chatId]; return sock.sendMessage(chatId, { text: '🚫 Reto rechazado.' }, { quoted: msg }); }
                 if (sub === 'si' && soyA) {
                     juego.fase = 'juego'; juego._ts = Date.now();
+                    const capC4 = `🔴🟡 *¡QUE EMPIECE EL JUEGO!*\n━━━━━━━━━━━━━━\n🔴 ${nom(juego.jugadorR)}  vs  🟡 ${nom(juego.jugadorA)}\n\n${pintarC4(juego.tablero)}\n👉 Turno de ${nom(juego.jugadorR)}: *!c4 <1-7>*`;
+                    try {
+                        const { native: rust } = require('../utils/rustBridge');
+                        if (rust && typeof rust.renderTableroCardAsync === 'function') {
+                            const est = juego.tablero.flat().map(c => c || '.').join('');
+                            const png = await rust.renderTableroCardAsync('c4', 'CONECTA 4', 'Turno Rojo - !c4 <1-7>', est);
+                            if (Buffer.isBuffer(png) && png.length > 0) {
+                                return sock.sendMessage(chatId, { image: png, caption: capC4, mentions: [juego.jugadorR, juego.jugadorA] }, { quoted: msg });
+                            }
+                        }
+                    } catch (_) { }
                     return sock.sendMessage(chatId, {
-                        text: `🔴🟡 *¡QUE EMPIECE EL JUEGO!*\n━━━━━━━━━━━━━━\n🔴 ${nom(juego.jugadorR)}  vs  🟡 ${nom(juego.jugadorA)}\n\n${pintarC4(juego.tablero)}\n👉 Turno de ${nom(juego.jugadorR)}: *!c4 <1-7>*`,
+                        text: capC4,
                         mentions: [juego.jugadorR, juego.jugadorA]
                     }, { quoted: msg });
                 }
@@ -411,8 +422,19 @@ module.exports = {
             }
             juego.turno = juego.turno === 'R' ? 'A' : 'R';
             const toca = juego.turno === 'R' ? juego.jugadorR : juego.jugadorA;
+            const capC4T = `${pintarC4(juego.tablero)}\n👉 Turno de ${nom(toca)}: *!c4 <1-7>*`;
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderTableroCardAsync === 'function') {
+                    const est = juego.tablero.flat().map(c => c || '.').join('');
+                    const png = await rust.renderTableroCardAsync('c4', 'CONECTA 4', `Turno ${juego.turno === 'R' ? 'Rojo' : 'Amarillo'} - !c4 <1-7>`, est);
+                    if (Buffer.isBuffer(png) && png.length > 0) {
+                        return sock.sendMessage(chatId, { image: png, caption: capC4T, mentions: [toca] }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
             return sock.sendMessage(chatId, {
-                text: `${pintarC4(juego.tablero)}\n👉 Turno de ${nom(toca)}: *!c4 <1-7>*`,
+                text: capC4T,
                 mentions: [toca]
             }, { quoted: msg });
         }

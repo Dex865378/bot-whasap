@@ -260,7 +260,21 @@ Comprar: *!comprar_mascota <nombre>*
             if (!tipoQ) return sock.sendMessage(chatId, { text: '❌ Escribe el nombre de la mascota. Ej: *!comprar_mascota T-Rex*' }, { quoted: msg });
 
             const petData = findPetData(tipoQ);
-            if (!petData) return sock.sendMessage(chatId, { text: `❌ No encontré *${tipoQ}*.\nRevisa las categorías con *!mascotas*.` }, { quoted: msg });
+            if (!petData) {
+                let sug = '';
+                try {
+                    const { native: rust } = require('../utils/rustBridge');
+                    if (rust && typeof rust.buscarFuzzy === 'function') {
+                        const todos = Object.values(CATALOG).flatMap(c => c.mascotas.map(m => m.tipo));
+                        const hits = rust.buscarFuzzy(tipoQ, todos, 3);
+                        const nombres = Array.isArray(hits) ? hits.map(h => todos[h.index]).filter(Boolean) : [];
+                        if (nombres.length > 0) {
+                            sug = `\n💡 ¿Quisiste decir: *${nombres.join('*, *')}*?`;
+                        }
+                    }
+                } catch (_) { }
+                return sock.sendMessage(chatId, { text: `❌ No encontré *${tipoQ}*.${sug}\nRevisa las categorías con *!mascotas*.` }, { quoted: msg });
+            }
 
             if ((u?.monedas || 0) < petData.precio) {
                 return sock.sendMessage(chatId, { text: `💸 No tienes suficiente. Necesitas *${petData.precio.toLocaleString()} Diky*.\nTienes: *${(u?.monedas || 0).toLocaleString()}*` }, { quoted: msg });
@@ -527,16 +541,29 @@ Comprar: *!comprar_mascota <nombre>*
 
             const montoTxt = monto > 0 ? `\n💰 @${ganadorId.split('@')[0]} recibe *${(monto * 2).toLocaleString()} Diky*` : '\n🏅 ¡Pelea de honor resuelta!';
 
+            const txtLucha = `⚔️ *BATALLA DE MASCOTAS* ⚔️\n━━━━━━━━━━━━━━━━━━━━━━\n${batalla.etiquetaA} (${atkA} ATK) VS ${batalla.etiquetaB} (${atkB} ATK)\n━━━━━━━━━━━━━━━━━━━━━━\n${batalla.log}\n━━━━━━━━━━━━━━━━━━━━━━\n💢 Daño total → ${batalla.etiquetaA}: *${batalla.dañoA}* | ${batalla.etiquetaB}: *${batalla.dañoB}*\n🏆 *¡${batalla.ganadorLabel} GANA!*${montoTxt}`;
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderVsCardAsync === 'function') {
+                    const ganNom = batalla.ganadorEsA ? (retadorU?.nombre_wa || retadorId.split('@')[0]) : (retadoU?.nombre_wa || sender.split('@')[0]);
+                    const detalle = `Dano: ${batalla.dañoA} vs ${batalla.dañoB}${monto > 0 ? ` | Premio ${monto * 2} diky` : ''}`;
+                    const card = await rust.renderVsCardAsync(
+                        'BATALLA DE MASCOTAS',
+                        mascotaRetador.tipo,
+                        `ATK ${atkA} | Dano ${batalla.dañoA}`,
+                        miMascota.tipo,
+                        `ATK ${atkB} | Dano ${batalla.dañoB}`,
+                        `${ganNom} (${batalla.ganadorEsA ? mascotaRetador.tipo : miMascota.tipo})`,
+                        detalle
+                    );
+                    if (Buffer.isBuffer(card) && card.length > 0) {
+                        return sock.sendMessage(chatId, { image: card, caption: txtLucha, mentions: [retadorId, sender] }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
+
             return sock.sendMessage(chatId, {
-                text:
-`⚔️ *BATALLA DE MASCOTAS* ⚔️
-━━━━━━━━━━━━━━━━━━━━━━
-${batalla.etiquetaA} (${atkA} ATK) VS ${batalla.etiquetaB} (${atkB} ATK)
-━━━━━━━━━━━━━━━━━━━━━━
-${batalla.log}
-━━━━━━━━━━━━━━━━━━━━━━
-💢 Daño total → ${batalla.etiquetaA}: *${batalla.dañoA}* | ${batalla.etiquetaB}: *${batalla.dañoB}*
-🏆 *¡${batalla.ganadorLabel} GANA!*${montoTxt}`,
+                text: txtLucha,
                 mentions: [retadorId, sender]
             }, { quoted: msg });
         }

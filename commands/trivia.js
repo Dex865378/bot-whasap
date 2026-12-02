@@ -361,7 +361,18 @@ module.exports = {
             const cobroH = await cobrarApuestaTrivia(parseInt(args[0]) || 0);
             if (!cobroH) return;
             botState.juegos[chatId] = { tipo: 'ahorcado', palabra: p, oculto, vidas: 4, msgId: msg.key.id, responder: sender, apuesta: cobroH.apuesta };
-            return sock.sendMessage(chatId, { text: `🪑 *AHORCADO DIKY* 🪑\n\nPalabra: \`${oculto}\` (${p.length} letras)\n\n❤️ Vidas: 4${lineaApuesta(cobroH.apuesta)}\n👉 _Escribe una letra o la palabra completa._` }, { quoted: msg });
+            const capH = `🪑 *AHORCADO DIKY* 🪑\n\nPalabra: \`${oculto}\` (${p.length} letras)\n\n❤️ Vidas: 4${lineaApuesta(cobroH.apuesta)}\n👉 _Escribe una letra o la palabra completa._`;
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderTableroCardAsync === 'function') {
+                    const est = `4|${oculto.split('').join(' ')}`;
+                    const png = await rust.renderTableroCardAsync('ahorcado', 'AHORCADO DIKY', `${p.length} letras - Escribe una letra`, est);
+                    if (Buffer.isBuffer(png) && png.length > 0) {
+                        return sock.sendMessage(chatId, { image: png, caption: capH }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
+            return sock.sendMessage(chatId, { text: capH }, { quoted: msg });
         }
 
         // !ahorcadoanime — mismo ahorcado pero solo con nombres de anime.
@@ -378,7 +389,18 @@ module.exports = {
             const cobroH = await cobrarApuestaTrivia(parseInt(args[0]) || 0);
             if (!cobroH) return;
             botState.juegos[chatId] = { tipo: 'ahorcado', palabra: p, oculto, vidas: 4, msgId: msg.key.id, responder: sender, apuesta: cobroH.apuesta };
-            return sock.sendMessage(chatId, { text: `⛩️ *AHORCADO ANIME* ⛩️\n\nPalabra: \`${oculto}\` (${p.length} letras)\n\n❤️ Vidas: 4${lineaApuesta(cobroH.apuesta)}\n👉 _Escribe una letra o el nombre completo._` }, { quoted: msg });
+            const capHA = `⛩️ *AHORCADO ANIME* ⛩️\n\nPalabra: \`${oculto}\` (${p.length} letras)\n\n❤️ Vidas: 4${lineaApuesta(cobroH.apuesta)}\n👉 _Escribe una letra o el nombre completo._`;
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderTableroCardAsync === 'function') {
+                    const est = `4|${oculto.split('').join(' ')}`;
+                    const png = await rust.renderTableroCardAsync('ahorcado', 'AHORCADO ANIME', `${p.length} letras - Escribe una letra`, est);
+                    if (Buffer.isBuffer(png) && png.length > 0) {
+                        return sock.sendMessage(chatId, { image: png, caption: capHA }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
+            return sock.sendMessage(chatId, { text: capHA }, { quoted: msg });
         }
 
         // !sopaletras — sopa de letras 8x8 con un nombre de anime escondido

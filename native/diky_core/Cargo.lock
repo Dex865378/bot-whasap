@@ -204,7 +204,7 @@ dependencies = [
 
 [[package]]
 name = "diky_core"
-version = "4.3.0"
+version = "4.4.0"
 dependencies = [
  "fast_image_resize",
  "flate2",

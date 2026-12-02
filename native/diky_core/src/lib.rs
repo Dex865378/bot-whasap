@@ -406,6 +406,224 @@ unsafe extern "C" fn fn_render_top_card_async(
     })
 }
 
+unsafe extern "C" fn fn_sticker_texto_animado_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<4>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 1 {
+        return resolved_null_promise(env);
+    }
+    let texto = read_string(env, argv[0]).unwrap_or_default();
+    let estilo = if argc >= 2 { read_string(env, argv[1]).unwrap_or_else(|| "neon".to_string()) } else { "neon".to_string() };
+    let pack = if argc >= 3 { read_string(env, argv[2]).unwrap_or_else(|| "DikyBot".to_string()) } else { "DikyBot".to_string() };
+    let autor = if argc >= 4 { read_string(env, argv[3]).unwrap_or_else(|| "Diky".to_string()) } else { "Diky".to_string() };
+    spawn_bytes_async(env, "diky_stexto_anim", move || {
+        imgproc::sticker_texto_animado(&texto, &estilo, &pack, &autor)
+    })
+}
+
+unsafe extern "C" fn fn_crear_collage_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<4>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 1 {
+        return resolved_null_promise(env);
+    }
+    let Some(imgs) = read_buffer_array(env, argv[0]) else {
+        return resolved_null_promise(env);
+    };
+    let como_sticker = if argc >= 2 { read_bool(env, argv[1]).unwrap_or(false) } else { false };
+    let pack = if argc >= 3 { read_string(env, argv[2]).unwrap_or_else(|| "DikyBot".to_string()) } else { "DikyBot".to_string() };
+    let autor = if argc >= 4 { read_string(env, argv[3]).unwrap_or_else(|| "Diky".to_string()) } else { "Diky".to_string() };
+    spawn_bytes_async(env, "diky_collage", move || {
+        imgproc::crear_collage(&imgs, como_sticker, &pack, &autor)
+    })
+}
+
+unsafe extern "C" fn fn_transformar_webp_animado_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<4>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 2 {
+        return resolved_null_promise(env);
+    }
+    let Some(buf) = read_buffer(env, argv[0]) else {
+        return resolved_null_promise(env);
+    };
+    let modo = read_string(env, argv[1]).unwrap_or_else(|| "reversa".to_string());
+    let pack = if argc >= 3 { read_string(env, argv[2]).unwrap_or_else(|| "DikyBot".to_string()) } else { "DikyBot".to_string() };
+    let autor = if argc >= 4 { read_string(env, argv[3]).unwrap_or_else(|| "Diky".to_string()) } else { "Diky".to_string() };
+    let owned = buf.to_vec();
+    spawn_bytes_async(env, "diky_transform_webp_anim", move || {
+        imgproc::transformar_webp_animado(&owned, &modo, &pack, &autor)
+    })
+}
+
+unsafe extern "C" fn fn_render_wanted_card_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<3>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 3 {
+        return resolved_null_promise(env);
+    }
+    let photo = read_buffer(env, argv[0]).map(|b| b.to_vec());
+    let nombre = read_string(env, argv[1]).unwrap_or_else(|| "DESCONOCIDO".to_string());
+    let bounty = read_string(env, argv[2]).unwrap_or_else(|| "10,000".to_string());
+    spawn_bytes_async(env, "diky_wanted_card", move || {
+        cards::render_wanted_card_png(photo.as_deref(), &nombre, &bounty)
+    })
+}
+
+unsafe extern "C" fn fn_render_marco_card_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<3>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 3 {
+        return resolved_null_promise(env);
+    }
+    let Some(buf) = read_buffer(env, argv[0]) else {
+        return resolved_null_promise(env);
+    };
+    let estilo = read_string(env, argv[1]).unwrap_or_else(|| "neon".to_string());
+    let titulo = read_string(env, argv[2]).unwrap_or_else(|| "DIKY STUDIO".to_string());
+    let owned = buf.to_vec();
+    spawn_bytes_async(env, "diky_marco_card", move || {
+        cards::render_marco_card_png(&owned, &estilo, &titulo)
+    })
+}
+
+unsafe extern "C" fn fn_render_quote_sticker_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<4>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 2 {
+        return resolved_null_promise(env);
+    }
+    let nombre = read_string(env, argv[0]).unwrap_or_else(|| "Usuario".to_string());
+    let texto = read_string(env, argv[1]).unwrap_or_default();
+    let pack = if argc >= 3 { read_string(env, argv[2]).unwrap_or_else(|| "DikyBot".to_string()) } else { "DikyBot".to_string() };
+    let autor = if argc >= 4 { read_string(env, argv[3]).unwrap_or_else(|| "Diky".to_string()) } else { "Diky".to_string() };
+    spawn_bytes_async(env, "diky_quote_sticker", move || {
+        cards::render_quote_sticker_webp(&nombre, &texto, &pack, &autor)
+    })
+}
+
+unsafe extern "C" fn fn_render_ship_card_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<4>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 4 {
+        return resolved_null_promise(env);
+    }
+    let n1 = read_string(env, argv[0]).unwrap_or_else(|| "A".to_string());
+    let n2 = read_string(env, argv[1]).unwrap_or_else(|| "B".to_string());
+    let pct = read_u32(env, argv[2]).unwrap_or(50);
+    let verd = read_string(env, argv[3]).unwrap_or_default();
+    spawn_bytes_async(env, "diky_ship_card", move || {
+        cards::render_ship_card_png(&n1, &n2, pct, &verd)
+    })
+}
+
+unsafe extern "C" fn fn_render_vs_card_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<7>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 7 {
+        return resolved_null_promise(env);
+    }
+    let titulo = read_string(env, argv[0]).unwrap_or_default();
+    let na = read_string(env, argv[1]).unwrap_or_default();
+    let sa = read_string(env, argv[2]).unwrap_or_default();
+    let nb = read_string(env, argv[3]).unwrap_or_default();
+    let sb = read_string(env, argv[4]).unwrap_or_default();
+    let win = read_string(env, argv[5]).unwrap_or_default();
+    let det = read_string(env, argv[6]).unwrap_or_default();
+    spawn_bytes_async(env, "diky_vs_card", move || {
+        cards::render_vs_card_png(&titulo, &na, &sa, &nb, &sb, &win, &det)
+    })
+}
+
+unsafe extern "C" fn fn_render_lista_card_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<4>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 4 {
+        return resolved_null_promise(env);
+    }
+    let titulo = read_string(env, argv[0]).unwrap_or_default();
+    let subtitulo = read_string(env, argv[1]).unwrap_or_default();
+    let acento = read_string(env, argv[2]).unwrap_or_else(|| "#38bdf8".to_string());
+    let rows_tsv = read_string(env, argv[3]).unwrap_or_default();
+    spawn_bytes_async(env, "diky_lista_card", move || {
+        cards::render_lista_card_png(&titulo, &subtitulo, &acento, &rows_tsv)
+    })
+}
+
+unsafe extern "C" fn fn_render_tablero_card_async(
+    env: napi_env,
+    info: napi_callback_info,
+) -> napi_value {
+    let Some((argc, argv)) = get_args::<4>(env, info) else {
+        return resolved_null_promise(env);
+    };
+    if argc < 4 {
+        return resolved_null_promise(env);
+    }
+    let tipo = read_string(env, argv[0]).unwrap_or_default();
+    let titulo = read_string(env, argv[1]).unwrap_or_default();
+    let subtitulo = read_string(env, argv[2]).unwrap_or_default();
+    let estado = read_string(env, argv[3]).unwrap_or_default();
+    spawn_bytes_async(env, "diky_tablero_card", move || {
+        cards::render_tablero_card_png(&tipo, &titulo, &subtitulo, &estado)
+    })
+}
+
+unsafe extern "C" fn fn_spam_check(env: napi_env, info: napi_callback_info) -> napi_value {
+    let Some((argc, argv)) = get_args::<3>(env, info) else {
+        return js_null(env);
+    };
+    if argc < 3 {
+        return js_null(env);
+    }
+    let key = read_string(env, argv[0]).unwrap_or_default();
+    let text = read_string(env, argv[1]).unwrap_or_default();
+    let now = read_f64(env, argv[2]).unwrap_or(0.0).max(0.0) as u64;
+    let (is_spam, similarity, count) = state::spam_check(&key, &text, now);
+    let mut obj = ptr::null_mut();
+    (api().create_object)(env, &mut obj);
+    set_prop(env, obj, c"isSpam", js_bool(env, is_spam));
+    set_prop(env, obj, c"similarity", js_u32(env, similarity));
+    set_prop(env, obj, c"count", js_u32(env, count));
+    obj
+}
+
 unsafe extern "C" fn fn_ensamblar_pdf_async(
     env: napi_env,
     info: napi_callback_info,
@@ -873,12 +1091,23 @@ pub unsafe extern "C" fn napi_register_module_v1(
         (c"imagenAStickerWebpAsync", fn_imagen_a_sticker_webp_async),
         (c"optimizarWebpAnimadoAsync", fn_optimizar_webp_animado_async),
         (c"aplicarEfectoImagenAsync", fn_aplicar_efecto_imagen_async),
+        (c"stickerTextoAnimadoAsync", fn_sticker_texto_animado_async),
+        (c"crearCollageAsync", fn_crear_collage_async),
+        (c"transformarWebpAnimadoAsync", fn_transformar_webp_animado_async),
         (c"webpAPngAsync", fn_webp_a_png_async),
         (c"renderSvgAPngAsync", fn_render_svg_a_png_async),
         (c"renderPerfilCardAsync", fn_render_perfil_card_async),
         (c"renderParqueCardAsync", fn_render_parque_card_async),
         (c"renderMejorCardAsync", fn_render_mejor_card_async),
         (c"renderTopCardAsync", fn_render_top_card_async),
+        (c"renderWantedCardAsync", fn_render_wanted_card_async),
+        (c"renderMarcoCardAsync", fn_render_marco_card_async),
+        (c"renderQuoteStickerAsync", fn_render_quote_sticker_async),
+        (c"renderShipCardAsync", fn_render_ship_card_async),
+        (c"renderVsCardAsync", fn_render_vs_card_async),
+        (c"renderListaCardAsync", fn_render_lista_card_async),
+        (c"renderTableroCardAsync", fn_render_tablero_card_async),
+        (c"spamCheck", fn_spam_check),
         (c"ensamblarPdfAsync", fn_ensamblar_pdf_async),
         (c"validarOggOpus", fn_validar_ogg_opus),
         (c"calcularWaveformPcm", fn_calcular_waveform_pcm),
@@ -911,7 +1140,7 @@ pub unsafe extern "C" fn napi_register_module_v1(
     for &(name, cb) in fns {
         export_fn(env, exports, name, cb);
     }
-    set_prop(env, exports, c"engineVersion", js_str(env, "diky_core-4.3.0-rust"));
+    set_prop(env, exports, c"engineVersion", js_str(env, "diky_core-4.4.0-rust"));
     exports
 }
 
@@ -1155,5 +1384,52 @@ mod tests {
         assert_eq!(&anim_fx[0..4], b"RIFF");
         assert!(anim_fx.windows(4).any(|w| w == b"ANIM"));
         assert!(anim_fx.windows(4).any(|w| w == b"EXIF"));
+    }
+
+    #[test]
+    fn test_v44_features_and_smart_spam() {
+        let png = make_sample_png(220, 220);
+
+        let st = imgproc::sticker_texto_animado("Hola Diky!", "neon", "p", "a").unwrap();
+        assert_eq!(&st[0..4], b"RIFF");
+        assert!(st.windows(4).any(|w| w == b"ANIM"));
+        assert!(st.windows(4).any(|w| w == b"EXIF"));
+
+        let col = imgproc::crear_collage(&[png.clone(), png.clone(), png.clone()], false, "p", "a").unwrap();
+        assert_eq!(&col[0..8], b"\x89PNG\r\n\x1a\n");
+
+        let rev = imgproc::transformar_webp_animado(&st, "reversa", "p", "a").unwrap();
+        assert!(rev.windows(4).any(|w| w == b"ANIM"));
+        let fast = imgproc::transformar_webp_animado(&st, "rapido", "p", "a").unwrap();
+        assert!(fast.windows(4).any(|w| w == b"ANIM"));
+
+        let wanted = cards::render_wanted_card_png(Some(&png), "𝕯𝖊𝖝 🔥", "250,000").unwrap();
+        assert_eq!(&wanted[0..8], b"\x89PNG\r\n\x1a\n");
+        let marco = cards::render_marco_card_png(&png, "polaroid", "Diky Studio").unwrap();
+        assert_eq!(&marco[0..8], b"\x89PNG\r\n\x1a\n");
+        let quote = cards::render_quote_sticker_webp("𝕯𝖊𝖝", "Mensaje de prueba largo para quote", "p", "a").unwrap();
+        assert_eq!(&quote[0..4], b"RIFF");
+        let ship = cards::render_ship_card_png("Ana", "Luis", 88, "Pareja perfecta").unwrap();
+        assert_eq!(&ship[0..8], b"\x89PNG\r\n\x1a\n");
+        let vs = cards::render_vs_card_png("BATALLA", "T-Rex", "105 ATK", "Dragon", "120 ATK", "Dragon", "Victoria epica").unwrap();
+        assert_eq!(&vs[0..8], b"\x89PNG\r\n\x1a\n");
+        let lista = cards::render_lista_card_png("INVENTARIO", "Tus objetos", "#38bdf8", "Pico\tx5\t100\tok\nEscudo\tLocked\t0\tlock").unwrap();
+        assert_eq!(&lista[0..8], b"\x89PNG\r\n\x1a\n");
+
+        for (k, est) in [
+            ("ttt", "XO..X...O"),
+            ("c4", "....................................RA...."),
+            ("naval", "H.M......................"),
+            ("ahorcado", "3|N A _ U T _"),
+        ] {
+            let tab = cards::render_tablero_card_png(k, "JUEGO", "Turno", est).unwrap();
+            assert_eq!(&tab[0..8], b"\x89PNG\r\n\x1a\n");
+        }
+
+        // Spam trigram detector
+        assert!(!state::spam_check("g:u1", "hola compra monedas gratis ahora", 1000).0);
+        assert!(!state::spam_check("g:u1", "hola compra monedas gratis ya!", 2000).0);
+        let r3 = state::spam_check("g:u1", "hola compra monedas gratis ahora!", 3000);
+        assert!(r3.0 && r3.1 >= 70);
     }
 }

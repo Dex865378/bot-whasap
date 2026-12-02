@@ -34,7 +34,19 @@ module.exports = {
             const nombre = (args[0] || '').toLowerCase().replace(/[^a-z0-9_]/g, '').slice(0, 20);
             if (!nombre) return sock.sendMessage(chatId, { text: '🏦 Uso: *!stick <nombre>*\nMira tu banco con *!misstickers*' }, { quoted: msg });
             const buf = await db.obtenerSticker(sender, nombre);
-            if (!buf) return sock.sendMessage(chatId, { text: `🏦 No tienes ningún sticker llamado *${nombre}*.\nMira tu banco con *!misstickers*` }, { quoted: msg });
+            if (!buf) {
+                let sug = '';
+                try {
+                    const { native: rust } = require('../utils/rustBridge');
+                    const lista = await db.misStickers(sender).catch(() => []);
+                    if (lista.length && rust && typeof rust.buscarFuzzy === 'function') {
+                        const hits = rust.buscarFuzzy(nombre, lista, 2);
+                        const sugNom = hits.length ? lista[hits[0].index] : '';
+                        if (sugNom) sug = `\n💡 ¿Quisiste decir *!stick ${sugNom}*?`;
+                    }
+                } catch (_) { }
+                return sock.sendMessage(chatId, { text: `🏦 No tienes ningún sticker llamado *${nombre}*.${sug}\nMira tu banco con *!misstickers*` }, { quoted: msg });
+            }
             return sock.sendMessage(chatId, { sticker: buf }, { quoted: msg });
         }
 

@@ -2564,6 +2564,8 @@ async function procesarMensaje(sock, msg) {
             const comandosValidos = [
                 '!menu', '!menu2', '!help', '!ping', '!s', '!sticker', '!sa', '!v', '!toimg', '!ascii', // !sa: sticker con audio, comando separado
                 '!efecto', '!efectos', '!invertir', '!pixel', '!blur', '!gris', '!sepia', '!espejo', '!rotar', '!circulo', '!deepfry', '!meme', '!optimizar',
+                '!stexto', '!wanted', '!marco', '!collage', '!reversa', '!rapido', '!lento', '!topdf', '!quote', '!cita',
+                '!ardilla', '!grave', '!robot', '!eco', '!reversa_audio',
                 '!profile', '!p', '!perfil', '!config', '!marry', '!divorce',
                 '!catalogo', '!manga', '!modomanga', '!leer', '!buscar', '!recomanga', '!parar', '!setmanga', '!sincronizar',
                 '!decir', '!setdecir', '!letra', '!waifu', '!trace', '!personaje', '!anime', '!proximo', '!estrenos', '!temporada', '!wiki', '!estudio', '!recomendar', '!random',
@@ -2764,6 +2766,15 @@ async function procesarMensaje(sock, msg) {
                 const isAntiSpamActivo = groupConf ? groupConf.antispam === 1 : botState.antiSpam.active;
                 if (isAntiSpamActivo && !isAdmin && !esNumeroVinculado && !esStickerIlimitado) {
                     const ahora = Date.now();
+                    if (rust && typeof rust.spamCheck === 'function') {
+                        const spamInfo = rust.spamCheck(`${chatId}:${sender}`, txt, ahora);
+                        if (spamInfo && spamInfo.isSpam) {
+                            if (verificarCooldown(sender, 'spam-sim', 15000) === 0) {
+                                sock.sendMessage(chatId, { text: 'Anti-spam: evita repetir el mismo comando en ráfaga.' }, { quoted: msg }).catch(() => { });
+                            }
+                            return;
+                        }
+                    }
                     let stats = botState.antiSpam.tracker.get(sender);
 
                     if (!stats || (ahora - stats.startTime > botState.antiSpam.interval)) {
@@ -2942,8 +2953,22 @@ async function procesarMensaje(sock, msg) {
                 // ignorado. Se avisa una vez cada 15s por usuario, y solo en
                 // grupos donde el bot está activado (para no meter ruido).
                 if (verificarCooldown(sender, 'cmd-desconocido', 15000) === 0) {
+                    let sug = '';
+                    try {
+                        if (rust && typeof rust.fuzzyIndexCreate === 'function' && typeof rust.fuzzyIndexQuery === 'function') {
+                            if (!globalThis.__fuzzyCmdLista) {
+                                globalThis.__fuzzyCmdLista = [...comandosValidosSet];
+                                globalThis.__fuzzyCmdIdx = rust.fuzzyIndexCreate(globalThis.__fuzzyCmdLista);
+                            }
+                            const hits = rust.fuzzyIndexQuery(globalThis.__fuzzyCmdIdx, start, 1);
+                            const sugCmd = Array.isArray(hits) && hits.length > 0 ? globalThis.__fuzzyCmdLista[hits[0].index] : '';
+                            if (sugCmd) {
+                                sug = `\n¿Quisiste decir *${sugCmd}*?`;
+                            }
+                        }
+                    } catch (_) { }
                     enviarConCola(sock, chatId, {
-                        text: `No conozco el comando ${start}.\nEscribe !menu para ver la lista.`
+                        text: `No conozco el comando ${start}.${sug}\nEscribe !menu para ver la lista.`
                     }, { quoted: msg }).catch(() => { });
                 }
             }
@@ -2979,6 +3004,7 @@ async function apagar(motivo) {
     const tope = new Promise(r => setTimeout(r, 8000));
     try { if (tursoAuthFlush) await Promise.race([tursoAuthFlush(), tope]); } catch (e) { }
     try { await Promise.race([flushStatsBatch(), tope]); } catch (e) { console.error('❌ [Shutdown] flush stats:', e.message); }
+    try { require('./utils/localCache').localCache.flush(); } catch (e) { }
     try { if (db.flushPendingUpdates) await Promise.race([db.flushPendingUpdates(), tope]); } catch (e) { }
     process.exit(0);
 }

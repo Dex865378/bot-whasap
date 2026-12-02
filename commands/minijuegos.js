@@ -313,6 +313,23 @@ module.exports = {
             // Un solo tablero: TUS tiros (los barcos del rival siguen escondidos).
             const faltan = total - hits;
             txt += `\n━━━━━━━━━━━━━━\n🎯 *Tus tiros:*\n${pintarNavalTiros(juego.tiros[sender], juego.barcos[rival])}\n💥 ${hits}/${total} tocados · le faltan *${faltan}* casillas por hundir.\n👉 Turno de ${nom(rival)}: *!fuego <casilla>* (A-E, 1-5)`;
+            try {
+                const { native: rust } = require('../utils/rustBridge');
+                if (rust && typeof rust.renderTableroCardAsync === 'function') {
+                    let grid = '';
+                    for (let f = 0; f < NAVAL_SIZE; f++) {
+                        for (let c = 0; c < NAVAL_SIZE; c++) {
+                            const k = `${f},${c}`;
+                            if (!juego.tiros[sender].has(k)) grid += '.';
+                            else grid += juego.barcos[rival].has(k) ? 'H' : 'M';
+                        }
+                    }
+                    const png = await rust.renderTableroCardAsync('naval', 'BATALLA NAVAL', `Impactos: ${hits}/${total} | Faltan ${faltan}`, grid);
+                    if (Buffer.isBuffer(png) && png.length > 0) {
+                        return sock.sendMessage(chatId, { image: png, caption: txt, mentions: [rival] }, { quoted: msg });
+                    }
+                }
+            } catch (_) { }
             return sock.sendMessage(chatId, { text: txt, mentions: [rival] }, { quoted: msg });
         }
 

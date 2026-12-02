@@ -765,6 +765,105 @@ const helpData = {
         ejemplo: '!optimizar\n!optimizar 400',
         args: 'Tamaño objetivo en KB (opcional)',
         cooldown: 'Ninguno'
+    },
+    '!stexto': {
+        desc: 'Crea un sticker animado con tu texto (efecto neón arcoíris o fijo).',
+        usage: '!stexto [fijo] <texto>',
+        ejemplo: '!stexto Hola Grupo',
+        args: 'Texto (requerido)',
+        cooldown: 'Ninguno'
+    },
+    '!wanted': {
+        desc: 'Crea un cartel estilo SE BUSCA / WANTED con la foto de perfil o imagen citada.',
+        usage: '!wanted [@usuario]',
+        ejemplo: '!wanted\n!wanted @juan',
+        args: 'Mención o imagen (opcional)',
+        cooldown: 'Ninguno'
+    },
+    '!marco': {
+        desc: 'Pone un marco decorativo (neon, polaroid u oro) a una foto.',
+        usage: '!marco [neon|polaroid|oro] [título]',
+        ejemplo: '!marco polaroid Recuerdo',
+        args: 'Estilo (opcional)',
+        cooldown: 'Ninguno'
+    },
+    '!collage': {
+        desc: 'Junta de 2 a 4 fotos en una sola imagen o sticker.',
+        usage: '!collage (agrega cada foto) -> !collage crear [sticker]',
+        ejemplo: '!collage\n!collage crear',
+        args: 'Subcomando crear/sticker/cancelar',
+        cooldown: 'Ninguno'
+    },
+    '!reversa': {
+        desc: 'Invierte la reproducción de un sticker animado.',
+        usage: '!reversa (responde a sticker animado)',
+        ejemplo: '!reversa',
+        args: 'Ninguno',
+        cooldown: 'Ninguno'
+    },
+    '!rapido': {
+        desc: 'Acelera un sticker animado al doble de velocidad.',
+        usage: '!rapido (responde a sticker animado)',
+        ejemplo: '!rapido',
+        args: 'Ninguno',
+        cooldown: 'Ninguno'
+    },
+    '!lento': {
+        desc: 'Pone en cámara lenta un sticker animado.',
+        usage: '!lento (responde a sticker animado)',
+        ejemplo: '!lento',
+        args: 'Ninguno',
+        cooldown: 'Ninguno'
+    },
+    '!topdf': {
+        desc: 'Convierte 1 o varias imágenes (hasta 10) en un archivo PDF.',
+        usage: '!topdf (foto directa) | !topdf mas -> !topdf crear',
+        ejemplo: '!topdf',
+        args: 'Subcomando mas/crear (opcional)',
+        cooldown: 'Ninguno'
+    },
+    '!quote': {
+        desc: 'Genera un sticker estilo burbuja de chat del mensaje citado.',
+        usage: '!quote (responde a mensaje) | !quote <texto>',
+        ejemplo: '!quote',
+        args: 'Texto opcional si no citas',
+        cooldown: 'Ninguno',
+        alias: '!cita'
+    },
+    '!ardilla': {
+        desc: 'Aplica voz aguda tipo ardilla a una nota de voz o audio.',
+        usage: '!ardilla (responde a un audio)',
+        ejemplo: '!ardilla',
+        args: 'Ninguno',
+        cooldown: 'Ninguno'
+    },
+    '!grave': {
+        desc: 'Aplica voz grave a una nota de voz o audio.',
+        usage: '!grave (responde a un audio)',
+        ejemplo: '!grave',
+        args: 'Ninguno',
+        cooldown: 'Ninguno'
+    },
+    '!robot': {
+        desc: 'Aplica efecto robótico a una nota de voz o audio.',
+        usage: '!robot (responde a un audio)',
+        ejemplo: '!robot',
+        args: 'Ninguno',
+        cooldown: 'Ninguno'
+    },
+    '!eco': {
+        desc: 'Agrega eco a una nota de voz o audio.',
+        usage: '!eco (responde a un audio)',
+        ejemplo: '!eco',
+        args: 'Ninguno',
+        cooldown: 'Ninguno'
+    },
+    '!reversa_audio': {
+        desc: 'Invierte una nota de voz o audio al revés.',
+        usage: '!reversa_audio (responde a un audio)',
+        ejemplo: '!reversa_audio',
+        args: 'Ninguno',
+        cooldown: 'Ninguno'
     }
 };
 
